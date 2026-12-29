@@ -25,33 +25,10 @@ const pool = new Pool({
   ssl: { rejectUnauthorized: false },
 });
 
-let twilioClient = null;
-try {
-  if (process.env.TWILIO_SID && process.env.TWILIO_AUTH_TOKEN) {
-    const twilio = require("twilio");
-    twilioClient = twilio(process.env.TWILIO_SID, process.env.TWILIO_AUTH_TOKEN);
-  }
-} catch {
-  twilioClient = null;
-}
-
 function generateRegId(role) {
   const prefix = role === "DRIVER" ? "SMG-DRV" : role === "POLICE" ? "SMG-POL" : "SMG-PAX";
   const code = Math.floor(100000 + Math.random() * 900000);
   return `${prefix}-${code}`;
-}
-
-function getDistanceKm(lat1, lng1, lat2, lng2) {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLng / 2) *
-      Math.sin(dLng / 2);
-  return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
 
 // Health check
@@ -59,133 +36,70 @@ app.get("/", (_req, res) => {
   res.json({ status: "ok", service: "Shivamogga Prepaid Auto Backend" });
 });
 
-// 1. SEND OTP (Passenger, Driver, Police)
-app.post("/api/auth/send-otp", async (req, res) => {
+// 1. DIRECT REGISTER (Blocks duplicate phone numbers, generates Registration ID)
+app.post("/api/auth/register", async (req, res) => {
   try {
-    const { phone, mode } = req.body;
+    const { phone, name, role = "PASSENGER", autoNumber, vehicleRegNo, dlNumber } = req.body;
     const cleanPhone = (phone || "").replace(/[^\d+]/g, "").trim();
     if (!/^\+?\d{10,13}$/.test(cleanPhone)) {
       return res.status(400).json({ error: "Enter a valid 10-digit mobile number." });
     }
 
-    const existing = await pool.query("SELECT id, role FROM users WHERE phone = $1", [cleanPhone]);
-
-    if (mode === "SIGNUP" && existing.rows.length > 0) {
+    const exists = await pool.query("SELECT id FROM users WHERE phone = $1", [cleanPhone]);
+    if (exists.rows.length > 0) {
       return res.status(409).json({
         error: "An account already exists with this mobile number. Please log in instead.",
       });
     }
 
-    if (mode === "LOGIN" && existing.rows.length === 0) {
-      return res.status(404).json({
-        error: "No account found for this number. Please create a new account first.",
-      });
-    }
-
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-
-    await pool.query("DELETE FROM otps WHERE phone = $1", [cleanPhone]);
-    await pool.query(
-      "INSERT INTO otps (phone, otp_code, expires_at) VALUES ($1, $2, $3)",
-      [cleanPhone, otp, expiresAt]
+    const registrationId = generateRegId(role);
+    const userResult = await pool.query(
+      `INSERT INTO users (name, phone, role, registration_id)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, name, phone, role, registration_id`,
+      [(name || "User").trim(), cleanPhone, role, registrationId]
     );
+    const user = userResult.rows[0];
 
-    if (twilioClient && process.env.TWILIO_PHONE) {
-      const toNumber = cleanPhone.startsWith("+") ? cleanPhone : `+91${cleanPhone}`;
-      await twilioClient.messages.create({
-        body: `Your Shivamogga Prepaid Auto OTP is: ${otp}. Valid for 5 minutes.`,
-        from: process.env.TWILIO_PHONE,
-        to: toNumber,
-      });
-    } else {
-      console.log(`[OTP] Phone: ${cleanPhone} | OTP: ${otp}`);
+    let driver = null;
+    if (role === "DRIVER") {
+      const dRes = await pool.query(
+        `INSERT INTO drivers (user_id, name, phone, auto_number, vehicle_reg_no, dl_number, registration_id, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING')
+         RETURNING *`,
+        [
+          user.id,
+          (name || "Driver").trim(),
+          cleanPhone,
+          autoNumber || "",
+          vehicleRegNo || "",
+          dlNumber || "",
+          registrationId,
+        ]
+      );
+      driver = dRes.rows[0];
     }
 
-    return res.json({
-      message: twilioClient
-        ? "OTP sent to your mobile number."
-        : `OTP generated! Check Render Logs (Dev OTP: ${otp})`,
-    });
+    return res.status(201).json({ user, driver });
   } catch (err) {
-    console.error("send-otp error:", err);
-    return res.status(500).json({ error: "Failed to send OTP." });
+    if (err.code === "23505") {
+      return res.status(409).json({ error: "An account already exists with this mobile number." });
+    }
+    console.error("register error:", err);
+    return res.status(500).json({ error: "Registration failed." });
   }
 });
 
-// 2. VERIFY OTP & LOGIN / SIGNUP
-app.post("/api/auth/verify-otp", async (req, res) => {
+// 2. DIRECT LOGIN (By mobile number)
+app.post("/api/auth/login", async (req, res) => {
   try {
-    const {
-      phone,
-      otp,
-      mode,
-      name,
-      role = "PASSENGER",
-      autoNumber,
-      vehicleRegNo,
-      dlNumber,
-    } = req.body;
-
-    const cleanPhone = (phone || "").replace(/[^\d+]/g, "").trim();
-    const cleanOtp = (otp || "").replace(/\D/g, "").trim();
-
-    const otpRow = await pool.query(
-      "SELECT * FROM otps WHERE phone = $1 AND otp_code = $2 AND expires_at > NOW()",
-      [cleanPhone, cleanOtp]
-    );
-
-    if (otpRow.rows.length === 0) {
-      return res.status(400).json({ error: "Invalid or expired OTP." });
-    }
-
-    await pool.query("DELETE FROM otps WHERE phone = $1", [cleanPhone]);
-
-    if (mode === "SIGNUP") {
-      const exists = await pool.query("SELECT id FROM users WHERE phone = $1", [cleanPhone]);
-      if (exists.rows.length > 0) {
-        return res.status(409).json({
-          error: "This mobile number is already registered.",
-        });
-      }
-
-      const registrationId = generateRegId(role);
-      const userResult = await pool.query(
-        `INSERT INTO users (name, phone, role, registration_id)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id, name, phone, role, registration_id`,
-        [(name || "User").trim(), cleanPhone, role, registrationId]
-      );
-      const user = userResult.rows[0];
-
-      let driver = null;
-      if (role === "DRIVER") {
-        const dRes = await pool.query(
-          `INSERT INTO drivers (user_id, name, phone, auto_number, vehicle_reg_no, dl_number, registration_id, status)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING')
-           RETURNING *`,
-          [
-            user.id,
-            (name || "Driver").trim(),
-            cleanPhone,
-            autoNumber || "",
-            vehicleRegNo || "",
-            dlNumber || "",
-            registrationId,
-          ]
-        );
-        driver = dRes.rows[0];
-      }
-
-      return res.status(201).json({ user, driver });
-    }
-
+    const cleanPhone = (req.body.phone || "").replace(/[^\d+]/g, "").trim();
     const userRes = await pool.query(
       "SELECT id, name, phone, role, registration_id FROM users WHERE phone = $1",
       [cleanPhone]
     );
     if (userRes.rows.length === 0) {
-      return res.status(404).json({ error: "Account not found." });
+      return res.status(404).json({ error: "No account found. Please create an account first." });
     }
 
     const user = userRes.rows[0];
@@ -197,11 +111,8 @@ app.post("/api/auth/verify-otp", async (req, res) => {
 
     return res.json({ user, driver });
   } catch (err) {
-    if (err.code === "23505") {
-      return res.status(409).json({ error: "An account already exists with this mobile number." });
-    }
-    console.error("verify-otp error:", err);
-    return res.status(500).json({ error: "OTP verification failed." });
+    console.error("login error:", err);
+    return res.status(500).json({ error: "Login failed." });
   }
 });
 
