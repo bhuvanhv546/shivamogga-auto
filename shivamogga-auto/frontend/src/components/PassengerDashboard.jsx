@@ -3,14 +3,13 @@ import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
+  Crosshair,
   LogOut,
   MapPin,
-  Navigation,
   Search,
   ShieldCheck,
   Siren,
   User,
-  Crosshair,
 } from "lucide-react";
 
 const SHIVAMOGGA_CENTER = [13.9299, 75.5681];
@@ -42,31 +41,30 @@ const FARE_CONFIG = {
   luggageFee: 5,
 };
 
-// Custom Map Icons
 const standIcon = L.divIcon({
   className: "",
-  html: `<div style="width:14px;height:14px;border-radius:9999px;background:#f59e0b;border:2px solid #0f172a;box-shadow:0 2px 6px rgba(0,0,0,0.45)"></div>`,
-  iconSize: [14, 14],
-  iconAnchor: [7, 7],
+  html: `<div style="width:12px;height:12px;border-radius:9999px;background:#f59e0b;border:2px solid #0f172a;box-shadow:0 2px 5px rgba(0,0,0,0.35)"></div>`,
+  iconSize: [12, 12],
+  iconAnchor: [6, 6],
 });
 
 const passengerIcon = L.divIcon({
   className: "",
-  html: `<div style="width:18px;height:18px;border-radius:9999px;background:#2563eb;border:3px solid white;box-shadow:0 0 0 4px rgba(37,99,235,0.3)"></div>`,
-  iconSize: [18, 18],
-  iconAnchor: [9, 9],
+  html: `<div style="width:16px;height:16px;border-radius:9999px;background:#2563eb;border:3px solid #ffffff;box-shadow:0 0 0 4px rgba(37,99,235,0.28)"></div>`,
+  iconSize: [16, 16],
+  iconAnchor: [8, 8],
 });
 
 const dropIcon = L.divIcon({
   className: "",
-  html: `<div style="width:18px;height:18px;border-radius:9999px;background:#dc2626;border:3px solid white;box-shadow:0 2px 6px rgba(0,0,0,0.45)"></div>`,
-  iconSize: [18, 18],
-  iconAnchor: [9, 9],
+  html: `<div style="width:16px;height:16px;border-radius:9999px;background:#dc2626;border:3px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.35)"></div>`,
+  iconSize: [16, 16],
+  iconAnchor: [8, 8],
 });
 
 const driverAutoIcon = L.divIcon({
   className: "",
-  html: `<div style="width:28px;height:28px;border-radius:9999px;background:#10b981;border:2px solid #0f172a;display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 4px 10px rgba(0,0,0,0.45)">🛺</div>`,
+  html: `<div style="width:28px;height:28px;border-radius:9999px;background:#10b981;border:2px solid #0f172a;display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 4px 10px rgba(0,0,0,0.35)">🛺</div>`,
   iconSize: [28, 28],
   iconAnchor: [14, 14],
 });
@@ -107,13 +105,12 @@ async function fetchOSRMRoute(from, to) {
   }
 }
 
-// Helper component to automatically re-center / fit the Google Map to pickup, drop, and driver
 function MapAutoFit({ points }) {
   const map = useMap();
   useEffect(() => {
     const valid = points.filter((p) => Array.isArray(p) && !isNaN(p[0]) && !isNaN(p[1]));
     if (valid.length >= 2) {
-      map.fitBounds(valid, { padding: [40, 40], maxZoom: 16 });
+      map.fitBounds(valid, { padding: [44, 44], maxZoom: 16 });
     } else if (valid.length === 1) {
       map.setView(valid[0], 15);
     }
@@ -130,12 +127,10 @@ export default function PassengerDashboard({ session, onLogout }) {
   const [passengers, setPassengers] = useState(1);
   const [slotOverride, setSlotOverride] = useState("AUTO");
 
-  // Live passenger GPS state
   const [passengerGps, setPassengerGps] = useState([PREPAID_STANDS[0].lat, PREPAID_STANDS[0].lng]);
-  const [gpsStatus, setGpsStatus] = useState("Demo GPS Active");
+  const [gpsStatus, setGpsStatus] = useState("Demo GPS");
   const watchIdRef = useRef(null);
 
-  // Route & drivers state
   const [routeInfo, setRouteInfo] = useState({
     distanceKm: 1.4,
     polyline: [
@@ -156,13 +151,12 @@ export default function PassengerDashboard({ session, onLogout }) {
     s.name.toLowerCase().includes(dropSearch.toLowerCase())
   );
 
-  // Continuously watch passenger GPS when user clicks "Track My Live GPS"
   const startLivePassengerGPS = () => {
     if (!navigator.geolocation) {
-      setGpsStatus("Geolocation unsupported — using Demo GPS");
+      setGpsStatus("Geolocation unavailable");
       return;
     }
-    setGpsStatus("Tracking live GPS...");
+    setGpsStatus("Locating...");
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
     }
@@ -179,7 +173,7 @@ export default function PassengerDashboard({ session, onLogout }) {
         setGpsStatus("Live GPS Locked");
       },
       () => {
-        setGpsStatus("GPS denied — using Demo GPS");
+        setGpsStatus("GPS denied — Demo GPS");
         setPassengerGps([PREPAID_STANDS[0].lat, PREPAID_STANDS[0].lng]);
       },
       { enableHighAccuracy: true, maximumAge: 5000 }
@@ -194,7 +188,6 @@ export default function PassengerDashboard({ session, onLogout }) {
     };
   }, []);
 
-  // Fetch road route whenever pickup or drop changes
   useEffect(() => {
     let active = true;
     fetchOSRMRoute(pickup, drop).then((res) => {
@@ -205,7 +198,6 @@ export default function PassengerDashboard({ session, onLogout }) {
     };
   }, [pickup.lat, pickup.lng, drop.lat, drop.lng]);
 
-  // Animate driver smoothly along the route during an active trip
   useEffect(() => {
     if (!activeTrip || routeInfo.polyline.length < 2) return;
     let idx = 0;
@@ -253,12 +245,11 @@ export default function PassengerDashboard({ session, onLogout }) {
   }, [routeInfo.distanceKm, luggage, passengers, activeSlot]);
 
   const handleBook = () => {
-    const driver = drivers[0];
     setActiveTrip({
       id: `BK-SMG-2026-${Math.floor(1000 + Math.random() * 9000)}`,
       pickup: pickup.name,
       drop: drop.name,
-      driver,
+      driver: drivers[0],
       totalFare: fare.totalFare,
     });
   };
@@ -272,8 +263,8 @@ export default function PassengerDashboard({ session, onLogout }) {
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: "#f1f5f9", color: "#0f172a", fontFamily: "system-ui, sans-serif" }}>
-      {/* Header */}
+    <div style={{ minHeight: "100vh", background: "#f8fafc", color: "#0f172a", fontFamily: "system-ui, -apple-system, sans-serif" }}>
+      {/* Clean Header */}
       <header style={{ background: "#0f172a", color: "#fff", padding: "12px 20px", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
           <ShieldCheck size={24} color="#34d399" />
@@ -300,22 +291,22 @@ export default function PassengerDashboard({ session, onLogout }) {
         </div>
       </header>
 
-      {/* Main Grid */}
+      {/* Main Content */}
       <main style={{ maxWidth: "1280px", margin: "0 auto", padding: "20px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: "20px" }}>
-        {/* Left: Booking Panel */}
+        {/* Left: Booking & Locked Fare */}
         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-          <div style={{ background: "#fff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "20px", boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}>
+          <div style={{ background: "#fff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "20px", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
               <h2 style={{ margin: 0, fontSize: "18px", fontWeight: 700 }}>Book a Prepaid Auto</h2>
               <button
                 onClick={startLivePassengerGPS}
                 style={{ background: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe", borderRadius: "8px", padding: "6px 10px", fontSize: "12px", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", gap: "5px" }}
               >
-                <Crosshair size={13} /> Track My Live GPS
+                <Crosshair size={13} /> My Live GPS
               </button>
             </div>
 
-            {/* Pickup Search + Select */}
+            {/* Pickup Search */}
             <div style={{ marginBottom: "12px" }}>
               <label style={{ fontSize: "12px", fontWeight: 600, color: "#475569" }}>Pickup Location</label>
               <div style={{ position: "relative", marginTop: "4px" }}>
@@ -345,7 +336,7 @@ export default function PassengerDashboard({ session, onLogout }) {
               </select>
             </div>
 
-            {/* Drop Search + Select */}
+            {/* Drop Search */}
             <div style={{ marginBottom: "12px" }}>
               <label style={{ fontSize: "12px", fontWeight: 600, color: "#475569" }}>Drop Location</label>
               <div style={{ position: "relative", marginTop: "4px" }}>
@@ -371,7 +362,6 @@ export default function PassengerDashboard({ session, onLogout }) {
               </select>
             </div>
 
-            {/* Passengers, Luggage, Slot */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", marginBottom: "14px" }}>
               <div>
                 <label style={{ fontSize: "11px", fontWeight: 600, color: "#475569" }}>Passengers</label>
@@ -398,7 +388,7 @@ export default function PassengerDashboard({ session, onLogout }) {
                 <span style={{ fontFamily: "monospace", fontSize: "11px" }}>{FARE_CONFIG.orderRef}</span>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span>Estimated Distance ({routeInfo.source})</span>
+                <span>Distance ({routeInfo.source})</span>
                 <strong>{routeInfo.distanceKm} km</strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
@@ -406,7 +396,7 @@ export default function PassengerDashboard({ session, onLogout }) {
                 <span>₹{fare.baseFare}</span>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span>Extra Distance ({fare.extraKm} km × ₹{FARE_CONFIG.perKmRate})</span>
+                <span>Extra ({fare.extraKm} km × ₹{FARE_CONFIG.perKmRate})</span>
                 <span>₹{fare.extraDistanceFare}</span>
               </div>
               {fare.luggageFare > 0 && (
@@ -435,7 +425,6 @@ export default function PassengerDashboard({ session, onLogout }) {
             </button>
           </div>
 
-          {/* Active Trip Live Tracking Card */}
           {activeTrip && (
             <div style={{ background: "#fff", borderRadius: "14px", border: "2px solid #2563eb", padding: "16px", display: "flex", flexDirection: "column", gap: "8px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -459,11 +448,11 @@ export default function PassengerDashboard({ session, onLogout }) {
           )}
         </div>
 
-        {/* Right: Live Google Map */}
-        <div style={{ background: "#fff", borderRadius: "14px", border: "1px solid #e2e8f0", overflow: "hidden", display: "flex", flexDirection: "column", minHeight: "520px" }}>
+        {/* Right: Clean CartoDB Positron Map */}
+        <div style={{ background: "#fff", borderRadius: "14px", border: "1px solid #e2e8f0", overflow: "hidden", display: "flex", flexDirection: "column", minHeight: "520px", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
           <div style={{ padding: "12px 16px", borderBottom: "1px solid #e2e8f0", display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px", fontSize: "13px" }}>
             <span style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: "6px" }}>
-              <MapPin size={16} color="#2563eb" /> Live Google Map — Passenger &amp; Driver Tracking
+              <MapPin size={16} color="#2563eb" /> Clean Live Map &amp; Route Tracking
             </span>
             <span style={{ fontSize: "11px", color: "#475569" }}>
               🔵 You • 🔴 Drop • 🟡 Stands • 🛺 Drivers
@@ -476,10 +465,10 @@ export default function PassengerDashboard({ session, onLogout }) {
               zoom={14}
               style={{ height: "100%", width: "100%" }}
             >
-              {/* Google Maps Street Tiles (No API Key Required) */}
+              {/* Clean, minimal light map tiles (zero API key required) */}
               <TileLayer
-                attribution="&copy; Google Maps"
-                url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"
+                attribution='&copy; OpenStreetMap &copy; CARTO'
+                url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
               />
 
               <MapAutoFit
@@ -490,7 +479,6 @@ export default function PassengerDashboard({ session, onLogout }) {
                 ]}
               />
 
-              {/* Prepaid Stands */}
               {PREPAID_STANDS.map((s) => (
                 <Marker key={s.id} position={[s.lat, s.lng]} icon={standIcon}>
                   <Popup>
@@ -509,7 +497,6 @@ export default function PassengerDashboard({ session, onLogout }) {
                 </Marker>
               ))}
 
-              {/* Passenger Live GPS Marker */}
               <Marker position={passengerGps} icon={passengerIcon}>
                 <Popup>
                   <strong>Passenger Location</strong>
@@ -518,7 +505,6 @@ export default function PassengerDashboard({ session, onLogout }) {
                 </Popup>
               </Marker>
 
-              {/* Drop Marker */}
               <Marker position={[drop.lat, drop.lng]} icon={dropIcon}>
                 <Popup>
                   <strong>Drop Location</strong>
@@ -527,10 +513,8 @@ export default function PassengerDashboard({ session, onLogout }) {
                 </Popup>
               </Marker>
 
-              {/* Road Route Polyline */}
-              <Polyline positions={routeInfo.polyline} color="#2563eb" weight={5} />
+              <Polyline positions={routeInfo.polyline} color="#2563eb" weight={4} opacity={0.85} />
 
-              {/* Available Verified Drivers */}
               {!activeTrip &&
                 drivers.map((d) => (
                   <Marker key={d.id} position={[d.lat, d.lng]} icon={driverAutoIcon}>
@@ -542,13 +526,12 @@ export default function PassengerDashboard({ session, onLogout }) {
                   </Marker>
                 ))}
 
-              {/* Active Trip Moving Driver Marker */}
               {activeTrip && driverLivePos && (
                 <Marker position={driverLivePos} icon={driverAutoIcon}>
                   <Popup>
                     <strong>{activeTrip.driver.name}</strong> ({activeTrip.driver.vehicleNo})
                     <br />
-                    Live Progress: {progress}%
+                    Progress: {progress}%
                   </Popup>
                 </Marker>
               )}
