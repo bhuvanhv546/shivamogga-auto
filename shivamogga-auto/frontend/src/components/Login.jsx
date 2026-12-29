@@ -1,180 +1,98 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { API_URL } from "../api";
+import React, { useState } from "react";
+import { ShieldCheck, Lock } from "lucide-react";
 
-export default function Login({ onLogin }) {
-  const navigate = useNavigate();
-  const [mode, setMode] = useState("LOGIN"); // "LOGIN" | "SIGNUP"
-  const [role, setRole] = useState("PASSENGER");
+export default function LoginPage({ onLogin }) {
+  const [role, setRole] = useState("passenger");
+  const [name, setName] = useState("Demo User");
+  const [phone, setPhone] = useState("+91 98450 99887");
+  const [pin, setPin] = useState("");
 
-  const [phone, setPhone] = useState("");
-  const [name, setName] = useState("");
-  const [autoNumber, setAutoNumber] = useState("");
-  const [vehicleRegNo, setVehicleRegNo] = useState("");
-  const [dlNumber, setDlNumber] = useState("");
-
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-
-  const normalizePhone = (value) => value.replace(/[^\d+]/g, "").trim();
-
-  const handleSubmit = async (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault();
-    setError("");
-
-    const cleanPhone = normalizePhone(phone);
-    if (!/^\+?\d{10,13}$/.test(cleanPhone)) {
-      setError("Please enter a valid 10-digit mobile number.");
-      return;
+    if (role === "admin" && pin && pin !== "2026") {
+      return window.alert("Invalid Officer PIN (demo PIN: 2026).");
     }
-
-    if (mode === "SIGNUP" && !name.trim()) {
-      setError("Please enter your full name.");
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const endpoint = mode === "SIGNUP" ? "/api/auth/register" : "/api/auth/login";
-      const payload =
-        mode === "SIGNUP"
-          ? {
-              phone: cleanPhone,
-              name: name.trim(),
-              role,
-              autoNumber: autoNumber.trim(),
-              vehicleRegNo: vehicleRegNo.trim(),
-              dlNumber: dlNumber.trim(),
-            }
-          : { phone: cleanPhone };
-
-      const res = await fetch(`${API_URL}${endpoint}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Authentication failed.");
-        return;
-      }
-
-      if (onLogin) onLogin(data.user, data.driver || null);
-
-      if (data.user?.role === "DRIVER") navigate("/driver");
-      else if (data.user?.role === "POLICE") navigate("/police");
-      else navigate("/passenger");
-    } catch {
-      setError("Network error. Make sure the backend is live on Render.");
-    } finally {
-      setLoading(false);
-    }
+    onLogin({ role, name, phone });
   };
 
   return (
-    <div className="container" style={{ maxWidth: 460, marginTop: 40 }}>
-      <div className="card" style={{ borderColor: "#f59e0b" }}>
-        <h2 style={{ textAlign: "center", marginBottom: 6 }}>
-          Shivamogga Prepaid Auto
-        </h2>
-        <p style={{ textAlign: "center", color: "#a3a3a3", fontSize: 13, marginTop: 0, marginBottom: 16 }}>
-          Login or Create Account (Passenger · Driver · Police)
-        </p>
-
-        <div className="tabs" style={{ width: "100%", display: "flex", marginBottom: 18 }}>
-          <button
-            type="button"
-            className={mode === "LOGIN" ? "" : "secondary"}
-            style={{ flex: 1 }}
-            onClick={() => {
-              setMode("LOGIN");
-              setError("");
-            }}
-          >
-            Login
-          </button>
-          <button
-            type="button"
-            className={mode === "SIGNUP" ? "" : "secondary"}
-            style={{ flex: 1 }}
-            onClick={() => {
-              setMode("SIGNUP");
-              setError("");
-            }}
-          >
-            Create Account
-          </button>
+    <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden">
+        <div className="bg-slate-950 text-white p-6 text-center">
+          <ShieldCheck className="w-10 h-10 text-emerald-400 mx-auto mb-2" />
+          <h1 className="text-xl font-bold">Shivamogga Smart Auto (PS-06)</h1>
+          <p className="text-xs text-slate-300 mt-1">
+            RTO KA-14 • Unified Login Portal
+          </p>
         </div>
 
-        {error && (
-          <div style={{ background: "#450a0a", border: "1px solid #ef4444", color: "#fca5a5", padding: "10px 12px", borderRadius: 8, fontSize: 13, marginBottom: 12 }}>
-            {error}
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-sm">
+          <div>
+            <label className="text-xs font-bold text-slate-600 uppercase">
+              Select Role
+            </label>
+            <div className="grid grid-cols-2 gap-2 mt-2">
+              {[
+                { id: "passenger", label: "Passenger" },
+                { id: "driver", label: "Auto Driver" },
+              ].map((opt) => (
+                <button
+                  type="button"
+                  key={opt.id}
+                  onClick={() => setRole(opt.id)}
+                  className={`py-2 px-3 rounded-lg border font-semibold text-xs transition ${
+                    role === opt.id
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
-        )}
 
-        <form onSubmit={handleSubmit}>
-          {mode === "SIGNUP" && (
-            <>
-              <label>Full Name</label>
+          <div>
+            <label className="text-xs font-semibold text-slate-600">
+              Full Name
+            </label>
+            <input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full mt-1 border rounded-lg px-3 py-2"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-600">
+              Mobile Number
+            </label>
+            <input
+              required
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className="w-full mt-1 border rounded-lg px-3 py-2"
+            />
+          </div>
+
+          {role === "admin" && (
+            <div>
+              <label className="text-xs font-semibold text-slate-600 flex items-center gap-1">
+                <Lock className="w-3.5 h-3.5" /> Officer PIN
+              </label>
               <input
-                required
-                placeholder="Enter your full name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
+                type="password"
+                placeholder="2026"
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+                className="w-full mt-1 border rounded-lg px-3 py-2"
               />
-
-              <label>Account Role</label>
-              <select value={role} onChange={(e) => setRole(e.target.value)}>
-                <option value="PASSENGER">Passenger</option>
-                <option value="DRIVER">Auto Driver</option>
-                <option value="POLICE">Traffic Police</option>
-              </select>
-
-              {role === "DRIVER" && (
-                <>
-                  <label>Auto Number</label>
-                  <input
-                    required
-                    placeholder="e.g., KA-14-A-1234"
-                    value={autoNumber}
-                    onChange={(e) => setAutoNumber(e.target.value)}
-                  />
-                  <label>Vehicle Registration No</label>
-                  <input
-                    required
-                    placeholder="e.g., KA14AB1234"
-                    value={vehicleRegNo}
-                    onChange={(e) => setVehicleRegNo(e.target.value)}
-                  />
-                  <label>Driving Licence (DL) No</label>
-                  <input
-                    required
-                    placeholder="e.g., KA1420200012345"
-                    value={dlNumber}
-                    onChange={(e) => setDlNumber(e.target.value)}
-                  />
-                </>
-              )}
-            </>
+            </div>
           )}
 
-          <label>Mobile Number</label>
-          <input
-            required
-            type="tel"
-            placeholder="e.g., 9876543210"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-          />
-
-          <button type="submit" style={{ width: "100%", marginTop: 10 }} disabled={loading}>
-            {loading
-              ? mode === "SIGNUP"
-                ? "Creating Account..."
-                : "Logging in..."
-              : mode === "SIGNUP"
-              ? "Create Account"
-              : "Login"}
+          <button className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl transition">
+            Enter {role.toUpperCase()} Dashboard
           </button>
         </form>
       </div>
