@@ -39,10 +39,16 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
   const [driverLivePos, setDriverLivePos] = useState(null);
   const [liveSpeedKmh, setLiveSpeedKmh] = useState(0);
   const [passengerLocations, setPassengerLocations] = useState({});
+  const [standName, setStandName] = useState(initialDriver?.stand_name || "");
+  const [savingStand, setSavingStand] = useState(false);
+  const [standMsg, setStandMsg] = useState("");
   const simRef = useRef(null);
 
   useEffect(() => {
     setDriver(initialDriver);
+    if (initialDriver?.stand_name) {
+      setStandName(initialDriver.stand_name);
+    }
   }, [initialDriver]);
 
   useEffect(() => {
@@ -66,6 +72,44 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
     } finally {
       setChecking(false);
     }
+  };
+
+  const saveAutoStandLocation = async () => {
+    if (!standName.trim()) return alert("Please enter your Auto Stand name.");
+    if (!navigator.geolocation) return alert("GPS not supported in this browser.");
+
+    setSavingStand(true);
+    setStandMsg("");
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        try {
+          const res = await fetch(`${API_URL}/api/driver/${driver.id}/stand-location`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              standName: standName.trim(),
+              lat: latitude,
+              lng: longitude,
+            }),
+          });
+          const updated = await res.json();
+          if (!res.ok) return alert(updated.error || "Could not save location.");
+          setDriver((prev) => ({ ...prev, ...updated }));
+          setDriverLivePos([latitude, longitude]);
+          setStandMsg(`Live on map as "${driver.name}" at ${standName.trim()}!`);
+        } catch {
+          alert("Network error while saving stand location.");
+        } finally {
+          setSavingStand(false);
+        }
+      },
+      () => {
+        setSavingStand(false);
+        alert("Please allow GPS location access to share your stand location.");
+      },
+      { enableHighAccuracy: true }
+    );
   };
 
   const loadTripsAndNotifications = async () => {
@@ -397,6 +441,30 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
             )}
           </div>
         </div>
+      </div>
+
+      {/* SHARE AUTO STAND & LIVE LOCATION */}
+      <div className="card" style={{ borderColor: "#38bdf8" }}>
+        <h3 style={{ marginTop: 0 }}>Share My Auto Stand & Live Location</h3>
+        <p style={{ fontSize: 13, color: "#a3a3a3", marginTop: 0 }}>
+          Enter your current auto stand name and share live GPS so passengers see your name on the map.
+        </p>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <input
+            style={{ flex: 1, minWidth: 220, margin: 0 }}
+            placeholder="e.g., KSRTC Bus Stand, Gopi Circle..."
+            value={standName}
+            onChange={(e) => setStandName(e.target.value)}
+          />
+          <button type="button" onClick={saveAutoStandLocation} disabled={savingStand}>
+            {savingStand ? "Sharing GPS..." : "Set Stand & Go Live on Map"}
+          </button>
+        </div>
+        {standMsg && (
+          <p style={{ color: "#4ade80", fontSize: 13, marginBottom: 0, marginTop: 8 }}>
+            {standMsg}
+          </p>
+        )}
       </div>
 
       {activeTrip && (

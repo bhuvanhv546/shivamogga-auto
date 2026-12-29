@@ -143,6 +143,20 @@ export default function PassengerDashboard({ user }) {
       .catch(() => setDrivers([]));
   }, []);
 
+  useEffect(() => {
+    const handleStandUpdated = (updatedDriver) => {
+      setDrivers((prev) => {
+        const exists = prev.find((d) => d.id === updatedDriver.id);
+        if (exists) {
+          return prev.map((d) => (d.id === updatedDriver.id ? { ...d, ...updatedDriver } : d));
+        }
+        return [...prev, updatedDriver];
+      });
+    };
+    socket.on("driver:stand_updated", handleStandUpdated);
+    return () => socket.off("driver:stand_updated", handleStandUpdated);
+  }, []);
+
   const searchPlaces = async (query, setter) => {
     const cleanQuery = (query || "").trim().toLowerCase();
     if (cleanQuery.length < 1) return setter([]);
@@ -583,12 +597,21 @@ export default function PassengerDashboard({ user }) {
 
             {drivers.map((d) => (
               <Marker key={d.id} position={[d.current_lat || 13.9299, d.current_lng || 75.5681]}>
+                <Tooltip direction="top" offset={[0, -28]} permanent>
+                  <span style={{ fontSize: 11, fontWeight: 700 }}>
+                    {d.name}{d.stand_name ? ` · ${d.stand_name}` : ""}
+                  </span>
+                </Tooltip>
                 <Popup>
                   <strong>{d.name}</strong>
                   <br />
-                  {d.auto_number}
-                  <br />
-                  {d.phone}
+                  {d.stand_name && (
+                    <>
+                      Stand: <strong>{d.stand_name}</strong>
+                      <br />
+                    </>
+                  )}
+                  {d.auto_number} · {d.phone}
                   <br />
                   {d.is_available ? "Available" : "Offline"}
                 </Popup>
@@ -1017,6 +1040,12 @@ export default function PassengerDashboard({ user }) {
                   </div>
                   <div style={{ fontSize: 13, color: "#d4d4d4", marginTop: 4 }}>
                     Reg ID: <strong style={{ color: "#fbbf24" }}>{d.registration_id || "Pending"}</strong>
+                    {d.stand_name && (
+                      <>
+                        <br />
+                        Stand: <strong>{d.stand_name}</strong>
+                      </>
+                    )}
                     <br />
                     Phone: <strong>{d.phone}</strong> · Auto: <strong>{d.auto_number}</strong>
                     <br />

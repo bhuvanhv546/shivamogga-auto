@@ -52,7 +52,7 @@ export default function Login({ onLogin }) {
       setInfo(data.message || "OTP sent to your mobile number.");
       setStep("OTP");
     } catch {
-      setError("Network error while sending OTP. Please try again.");
+      setError("Network error while sending OTP. Check that the backend is live.");
     } finally {
       setLoading(false);
     }
@@ -96,7 +96,7 @@ export default function Login({ onLogin }) {
       else if (data.user?.role === "POLICE") navigate("/police");
       else navigate("/passenger");
     } catch {
-      setError("Network error while verifying OTP. Please try again.");
+      setError("Network error while verifying OTP.");
     } finally {
       setLoading(false);
     }
@@ -116,22 +116,11 @@ export default function Login({ onLogin }) {
         <h2 style={{ textAlign: "center", marginBottom: 6 }}>
           Shivamogga Prepaid Auto
         </h2>
-        <p
-          style={{
-            textAlign: "center",
-            color: "#a3a3a3",
-            fontSize: 13,
-            marginTop: 0,
-            marginBottom: 16,
-          }}
-        >
-          Mobile OTP Authentication
+        <p style={{ textAlign: "center", color: "#a3a3a3", fontSize: 13, marginTop: 0, marginBottom: 16 }}>
+          Mobile OTP Login (Passenger · Driver · Police)
         </p>
 
-        <div
-          className="tabs"
-          style={{ width: "100%", display: "flex", marginBottom: 18 }}
-        >
+        <div className="tabs" style={{ width: "100%", display: "flex", marginBottom: 18 }}>
           <button
             type="button"
             className={mode === "LOGIN" ? "" : "secondary"}
@@ -151,33 +140,13 @@ export default function Login({ onLogin }) {
         </div>
 
         {error && (
-          <div
-            style={{
-              background: "#450a0a",
-              border: "1px solid #ef4444",
-              color: "#fca5a5",
-              padding: "10px 12px",
-              borderRadius: 8,
-              fontSize: 13,
-              marginBottom: 12,
-            }}
-          >
+          <div style={{ background: "#450a0a", border: "1px solid #ef4444", color: "#fca5a5", padding: "10px 12px", borderRadius: 8, fontSize: 13, marginBottom: 12 }}>
             {error}
           </div>
         )}
 
         {info && (
-          <div
-            style={{
-              background: "#052e16",
-              border: "1px solid #22c55e",
-              color: "#86efac",
-              padding: "10px 12px",
-              borderRadius: 8,
-              fontSize: 13,
-              marginBottom: 12,
-            }}
-          >
+          <div style={{ background: "#052e16", border: "1px solid #22c55e", color: "#86efac", padding: "10px 12px", borderRadius: 8, fontSize: 13, marginBottom: 12 }}>
             {info}
           </div>
         )}
@@ -198,6 +167,7 @@ export default function Login({ onLogin }) {
                 <select value={role} onChange={(e) => setRole(e.target.value)}>
                   <option value="PASSENGER">Passenger</option>
                   <option value="DRIVER">Auto Driver</option>
+                  <option value="POLICE">Traffic Police</option>
                 </select>
 
                 {role === "DRIVER" && (
@@ -237,11 +207,7 @@ export default function Login({ onLogin }) {
               onChange={(e) => setPhone(e.target.value)}
             />
 
-            <button
-              type="submit"
-              style={{ width: "100%", marginTop: 10 }}
-              disabled={loading}
-            >
+            <button type="submit" style={{ width: "100%", marginTop: 10 }} disabled={loading}>
               {loading ? "Sending OTP..." : "Send OTP"}
             </button>
           </form>
@@ -258,24 +224,11 @@ export default function Login({ onLogin }) {
               placeholder="••••••"
               value={otp}
               onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-              style={{
-                letterSpacing: 8,
-                fontSize: 20,
-                textAlign: "center",
-                fontWeight: 700,
-              }}
+              style={{ letterSpacing: 8, fontSize: 20, textAlign: "center", fontWeight: 700 }}
             />
 
-            <button
-              type="submit"
-              style={{ width: "100%", marginTop: 10 }}
-              disabled={loading}
-            >
-              {loading
-                ? "Verifying..."
-                : mode === "SIGNUP"
-                ? "Verify & Create Account"
-                : "Verify & Login"}
+            <button type="submit" style={{ width: "100%", marginTop: 10 }} disabled={loading}>
+              {loading ? "Verifying..." : mode === "SIGNUP" ? "Verify & Create Account" : "Verify & Login"}
             </button>
             <button
               type="button"
