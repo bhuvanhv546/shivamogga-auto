@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate } from "react-router-dom";
+
 
 const API_URL =
   import.meta.env.VITE_API_URL || "https://shivamogga-auto-backend.onrender.com";
