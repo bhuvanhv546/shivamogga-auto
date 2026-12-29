@@ -9,7 +9,6 @@ const app = express();
 const server = http.createServer(app);
 
 app.use(cors({ origin: true, credentials: true }));
-app.options("*", cors({ origin: true, credentials: true }));
 app.use(express.json());
 
 const io = new Server(server, {
@@ -54,10 +53,10 @@ app.post("/api/auth/register", async (req, res) => {
 
     const registrationId = generateRegId(role);
     const userResult = await pool.query(
-      `INSERT INTO users (name, phone, role, registration_id)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO users (name, phone, role, registration_id, password_hash)
+       VALUES ($1, $2, $3, $4, $5)
        RETURNING id, name, phone, role, registration_id`,
-      [(name || "User").trim(), cleanPhone, role, registrationId]
+      [(name || "User").trim(), cleanPhone, role, registrationId, "OTP_LESS"]
     );
     const user = userResult.rows[0];
 
@@ -86,7 +85,7 @@ app.post("/api/auth/register", async (req, res) => {
       return res.status(409).json({ error: "An account already exists with this mobile number." });
     }
     console.error("register error:", err);
-    return res.status(500).json({ error: "Registration failed." });
+    return res.status(500).json({ error: err.message || "Registration failed." });
   }
 });
 
