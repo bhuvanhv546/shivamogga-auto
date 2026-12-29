@@ -8,13 +8,13 @@ const { Pool } = require("pg");
 const app = express();
 const server = http.createServer(app);
 
-const allowedOrigin = process.env.CLIENT_URL || "*";
-app.use(cors({ origin: allowedOrigin, credentials: true }));
+app.use(cors({ origin: true, credentials: true }));
+app.options("*", cors({ origin: true, credentials: true }));
 app.use(express.json());
 
 const io = new Server(server, {
   cors: {
-    origin: allowedOrigin,
+    origin: true,
     methods: ["GET", "POST", "PATCH"],
     credentials: true,
   },
