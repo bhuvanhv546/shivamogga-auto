@@ -1,362 +1,297 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { API_URL } from "../api";
 
-const EMPTY_FORM = {
-  name: "",
-  phone: "",
-  password: "",
-  completeDocPdf: "",
-  autoNumberDoc: "",
-  vehicleRegDoc: "",
-  dlDoc: "",
-  photoUrl: "",
-  identityProofDoc: "",
-  policeVerificationDoc: "",
-  psvBadgeDoc: "",
-};
-
-const ALLOWED_TYPES = ["image/png", "image/jpeg", "application/pdf"];
-const MAX_FILE_SIZE = 3 * 1024 * 1024;
-const MAX_COMPLETE_PDF_SIZE = 10 * 1024 * 1024;
-
 export default function Login({ onLogin }) {
-  const [role, setRole] = useState("passenger");
-  const [isRegister, setIsRegister] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [fileNames, setFileNames] = useState({});
+  const navigate = useNavigate();
+  const [mode, setMode] = useState("LOGIN"); // "LOGIN" | "SIGNUP"
+  const [step, setStep] = useState("PHONE"); // "PHONE" | "OTP"
+  const [role, setRole] = useState("PASSENGER");
 
-  const isPdfDataUrl = (dataUrl) =>
-    typeof dataUrl === "string" && dataUrl.startsWith("data:application/pdf");
+  const [phone, setPhone] = useState("");
+  const [otp, setOtp] = useState("");
+  const [name, setName] = useState("");
+  const [autoNumber, setAutoNumber] = useState("");
+  const [vehicleRegNo, setVehicleRegNo] = useState("");
+  const [dlNumber, setDlNumber] = useState("");
 
-  const handleCompletePdfUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
 
-    if (file.type !== "application/pdf") {
-      setMsg("Complete Document must be a PDF file (.pdf only).");
-      e.target.value = "";
-      return;
-    }
+  const normalizePhone = (value) => value.replace(/[^\d+]/g, "").trim();
 
-    if (file.size > MAX_COMPLETE_PDF_SIZE) {
-      setMsg("Complete PDF must be under 10 MB.");
-      e.target.value = "";
-      return;
-    }
-
-    setMsg("");
-    setFileNames((prev) => ({ ...prev, completeDocPdf: file.name }));
-
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setForm((prev) => ({ ...prev, completeDocPdf: reader.result }));
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleDocUpload = (fieldKey, label) => (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      setMsg(`${label} must be a PNG, JPEG, or PDF file.`);
-      e.target.value = "";
-      return;
-    }
-
-    if (file.size > MAX_FILE_SIZE) {
-      setMsg(`${label} must be under 3 MB.`);
-      e.target.value = "";
-      return;
-    }
-
-    setMsg("");
-    setFileNames((prev) => ({ ...prev, [fieldKey]: file.name }));
-
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setForm((prev) => ({ ...prev, [fieldKey]: reader.result }));
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const removeFile = (fieldKey) => {
-    setForm((prev) => ({ ...prev, [fieldKey]: "" }));
-    setFileNames((prev) => ({ ...prev, [fieldKey]: "" }));
-  };
-
-  const renderDocUpload = (fieldKey, label) => (
-    <div style={{ marginBottom: 12 }}>
-      <label>{label} (PNG, JPEG, or PDF — max 3 MB)</label>
-      <input
-        type="file"
-        accept="image/png,image/jpeg,application/pdf,.png,.jpg,.jpeg,.pdf"
-        required={!form.completeDocPdf && !form[fieldKey]}
-        onChange={handleDocUpload(fieldKey, label)}
-        style={{ marginBottom: 6 }}
-      />
-      {form[fieldKey] && (
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          {isPdfDataUrl(form[fieldKey]) ? (
-            <div
-              style={{
-                width: 52,
-                height: 52,
-                borderRadius: 8,
-                border: "1px solid #f59e0b",
-                background: "#1e293b",
-                color: "#fbbf24",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: 700,
-                fontSize: 11,
-              }}
-            >
-              PDF
-            </div>
-          ) : (
-            <img
-              src={form[fieldKey]}
-              alt={label}
-              style={{
-                width: 52,
-                height: 52,
-                borderRadius: 8,
-                objectFit: "cover",
-                border: "1px solid #f59e0b",
-                background: "#0f172a",
-              }}
-            />
-          )}
-          <div style={{ fontSize: 12, color: "#cbd5e1" }}>
-            <div><strong>{fileNames[fieldKey]}</strong></div>
-            <button
-              type="button"
-              className="secondary"
-              style={{ padding: "3px 8px", fontSize: 11, marginTop: 4 }}
-              onClick={() => removeFile(fieldKey)}
-            >
-              Remove
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-
-  const handleSubmit = async (e) => {
+  const handleSendOtp = async (e) => {
     e.preventDefault();
-    setMsg("");
-    let url = "";
-    if (role === "passenger") url = isRegister ? "/api/auth/passenger/register" : "/api/auth/passenger/login";
-    if (role === "driver") url = isRegister ? "/api/auth/driver/register" : "/api/auth/driver/login";
-    if (role === "police") url = "/api/auth/police/login";
+    setError("");
+    setInfo("");
 
-    if (role === "driver" && isRegister && !form.completeDocPdf) {
-      if (
-        !form.autoNumberDoc ||
-        !form.vehicleRegDoc ||
-        !form.dlDoc ||
-        !form.photoUrl ||
-        !form.identityProofDoc ||
-        !form.policeVerificationDoc ||
-        !form.psvBadgeDoc
-      ) {
-        return setMsg(
-          "Please upload either the Complete All-in-One PDF OR all 7 individual documents."
-        );
-      }
+    const cleanPhone = normalizePhone(phone);
+    if (!/^\+?\d{10,13}$/.test(cleanPhone)) {
+      setError("Please enter a valid 10-digit mobile number.");
+      return;
     }
 
+    if (mode === "SIGNUP" && !name.trim()) {
+      setError("Please enter your full name.");
+      return;
+    }
+
+    setLoading(true);
     try {
-      const res = await fetch(`${API_URL}${url}`, {
+      const res = await fetch(`${API_URL}/api/auth/send-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ phone: cleanPhone, mode }),
       });
       const data = await res.json();
-      if (!res.ok) return setMsg(data.error || "Authentication failed");
-
-      // Log newly registered drivers straight into /driver (shows Request Pending board)
-      if (role === "driver" && isRegister) {
-        onLogin({ user: data.user, driver: data.driver });
+      if (!res.ok) {
+        setError(data.error || "Could not send OTP.");
         return;
       }
-      onLogin(data);
+      setInfo(data.message || "OTP sent to your mobile number.");
+      setStep("OTP");
     } catch {
-      setMsg("Cannot connect to backend server. Make sure backend is running on port 5000.");
+      setError("Network error while sending OTP. Please try again.");
+    } finally {
+      setLoading(false);
     }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    setError("");
+
+    const cleanOtp = otp.replace(/\D/g, "").trim();
+    if (cleanOtp.length !== 6) {
+      setError("Please enter the 6-digit OTP.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/api/auth/verify-otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: normalizePhone(phone),
+          otp: cleanOtp,
+          mode,
+          name: name.trim(),
+          role,
+          autoNumber: autoNumber.trim(),
+          vehicleRegNo: vehicleRegNo.trim(),
+          dlNumber: dlNumber.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Invalid or expired OTP.");
+        return;
+      }
+
+      if (onLogin) onLogin(data.user, data.driver || null);
+
+      if (data.user?.role === "DRIVER") navigate("/driver");
+      else if (data.user?.role === "POLICE") navigate("/police");
+      else navigate("/passenger");
+    } catch {
+      setError("Network error while verifying OTP. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const switchMode = (newMode) => {
+    setMode(newMode);
+    setStep("PHONE");
+    setOtp("");
+    setError("");
+    setInfo("");
   };
 
   return (
-    <div className="container" style={{ maxWidth: 520, marginTop: 40 }}>
-      <div className="card">
-        <h2 style={{ marginTop: 0, color: "#fbbf24" }}>Shivamogga Prepaid Auto</h2>
-        <div className="tabs">
+    <div className="container" style={{ maxWidth: 460, marginTop: 40 }}>
+      <div className="card" style={{ borderColor: "#f59e0b" }}>
+        <h2 style={{ textAlign: "center", marginBottom: 6 }}>
+          Shivamogga Prepaid Auto
+        </h2>
+        <p
+          style={{
+            textAlign: "center",
+            color: "#a3a3a3",
+            fontSize: 13,
+            marginTop: 0,
+            marginBottom: 16,
+          }}
+        >
+          Mobile OTP Authentication
+        </p>
+
+        <div
+          className="tabs"
+          style={{ width: "100%", display: "flex", marginBottom: 18 }}
+        >
           <button
             type="button"
-            className={role === "passenger" ? "" : "secondary"}
-            onClick={() => {
-              setRole("passenger");
-              setIsRegister(false);
-              setMsg("");
-            }}
+            className={mode === "LOGIN" ? "" : "secondary"}
+            style={{ flex: 1 }}
+            onClick={() => switchMode("LOGIN")}
           >
-            Passenger
+            Login
           </button>
           <button
             type="button"
-            className={role === "driver" ? "" : "secondary"}
-            onClick={() => {
-              setRole("driver");
-              setIsRegister(false);
-              setMsg("");
-            }}
+            className={mode === "SIGNUP" ? "" : "secondary"}
+            style={{ flex: 1 }}
+            onClick={() => switchMode("SIGNUP")}
           >
-            Auto Driver
-          </button>
-          <button
-            type="button"
-            className={role === "police" ? "" : "secondary"}
-            onClick={() => {
-              setRole("police");
-              setIsRegister(false);
-              setMsg("");
-            }}
-          >
-            Traffic Police
+            Create Account
           </button>
         </div>
 
-        <form onSubmit={handleSubmit}>
-          {isRegister && role !== "police" && (
-            <>
-              <label>Full Name</label>
-              <input
-                required
-                placeholder="Enter full name"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-              />
-            </>
-          )}
+        {error && (
+          <div
+            style={{
+              background: "#450a0a",
+              border: "1px solid #ef4444",
+              color: "#fca5a5",
+              padding: "10px 12px",
+              borderRadius: 8,
+              fontSize: 13,
+              marginBottom: 12,
+            }}
+          >
+            {error}
+          </div>
+        )}
 
-          <label>Phone Number</label>
-          <input
-            required
-            placeholder={role === "police" ? "9000000001" : "Enter phone number"}
-            value={form.phone}
-            onChange={(e) => setForm({ ...form, phone: e.target.value })}
-          />
+        {info && (
+          <div
+            style={{
+              background: "#052e16",
+              border: "1px solid #22c55e",
+              color: "#86efac",
+              padding: "10px 12px",
+              borderRadius: 8,
+              fontSize: 13,
+              marginBottom: 12,
+            }}
+          >
+            {info}
+          </div>
+        )}
 
-          <label>Password</label>
-          <input
-            required
-            type="password"
-            placeholder={role === "police" ? "police123" : "Enter password"}
-            value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
-          />
-
-          {role === "driver" && isRegister && (
-            <>
-              <div
-                style={{
-                  background: "#1e293b",
-                  border: "1px solid #f59e0b",
-                  borderRadius: 10,
-                  padding: 12,
-                  marginBottom: 14,
-                }}
-              >
-                <label style={{ color: "#fbbf24", fontWeight: 700 }}>
-                  Option 1: Complete Document PDF (All-in-One, max 10 MB)
-                </label>
-                <div style={{ fontSize: 12, color: "#cbd5e1", marginBottom: 6 }}>
-                  Upload one combined PDF containing all your documents to skip the individual fields below.
-                </div>
+        {step === "PHONE" ? (
+          <form onSubmit={handleSendOtp}>
+            {mode === "SIGNUP" && (
+              <>
+                <label>Full Name</label>
                 <input
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  onChange={handleCompletePdfUpload}
-                  style={{ marginBottom: 6 }}
+                  required
+                  placeholder="Enter your full name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
                 />
-                {form.completeDocPdf && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
-                    <div
-                      style={{
-                        width: 52,
-                        height: 52,
-                        borderRadius: 8,
-                        border: "1px solid #4ade80",
-                        background: "#0f172a",
-                        color: "#4ade80",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontWeight: 700,
-                        fontSize: 11,
-                      }}
-                    >
-                      PDF
-                    </div>
-                    <div style={{ fontSize: 12, color: "#cbd5e1" }}>
-                      <div><strong>{fileNames.completeDocPdf}</strong></div>
-                      <div style={{ color: "#4ade80", fontSize: 11 }}>
-                        All individual upload fields are now skipped.
-                      </div>
-                      <button
-                        type="button"
-                        className="secondary"
-                        style={{ padding: "3px 8px", fontSize: 11, marginTop: 4 }}
-                        onClick={() => removeFile("completeDocPdf")}
-                      >
-                        Remove PDF
-                      </button>
-                    </div>
-                  </div>
+
+                <label>Account Role</label>
+                <select value={role} onChange={(e) => setRole(e.target.value)}>
+                  <option value="PASSENGER">Passenger</option>
+                  <option value="DRIVER">Auto Driver</option>
+                </select>
+
+                {role === "DRIVER" && (
+                  <>
+                    <label>Auto Number</label>
+                    <input
+                      required
+                      placeholder="e.g., KA-14-A-1234"
+                      value={autoNumber}
+                      onChange={(e) => setAutoNumber(e.target.value)}
+                    />
+                    <label>Vehicle Registration No</label>
+                    <input
+                      required
+                      placeholder="e.g., KA14AB1234"
+                      value={vehicleRegNo}
+                      onChange={(e) => setVehicleRegNo(e.target.value)}
+                    />
+                    <label>Driving Licence (DL) No</label>
+                    <input
+                      required
+                      placeholder="e.g., KA1420200012345"
+                      value={dlNumber}
+                      onChange={(e) => setDlNumber(e.target.value)}
+                    />
+                  </>
                 )}
-              </div>
+              </>
+            )}
 
-              {!form.completeDocPdf && (
-                <>
-                  <div style={{ textAlign: "center", fontSize: 12, color: "#94a3b8", marginBottom: 10 }}>
-                    — OR Option 2: Upload each document separately —
-                  </div>
-                  {renderDocUpload("autoNumberDoc", "Auto Number / Plate Document")}
-                  {renderDocUpload("vehicleRegDoc", "Vehicle Registration Certificate (RC)")}
-                  {renderDocUpload("dlDoc", "Driving Licence (DL)")}
-                  {renderDocUpload("identityProofDoc", "Proof of Identity (Aadhaar / PAN)")}
-                  {renderDocUpload("policeVerificationDoc", "Police Verification Certificate")}
-                  {renderDocUpload("psvBadgeDoc", "PSV Badge")}
-                  {renderDocUpload("photoUrl", "Driver Passport Photo")}
-                </>
-              )}
-            </>
-          )}
+            <label>Mobile Number</label>
+            <input
+              required
+              type="tel"
+              placeholder="e.g., 9876543210"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
 
-          <button type="submit" style={{ width: "100%" }}>
-            {role === "police" ? "Login as Traffic Police" : isRegister ? "Create Account" : "Login"}
-          </button>
-        </form>
+            <button
+              type="submit"
+              style={{ width: "100%", marginTop: 10 }}
+              disabled={loading}
+            >
+              {loading ? "Sending OTP..." : "Send OTP"}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleVerifyOtp}>
+            <p style={{ fontSize: 13, color: "#d4d4d4", marginTop: 0 }}>
+              Enter the 6-digit OTP sent to <strong>{phone}</strong>
+            </p>
+            <label>6-Digit OTP</label>
+            <input
+              required
+              maxLength={6}
+              inputMode="numeric"
+              placeholder="••••••"
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+              style={{
+                letterSpacing: 8,
+                fontSize: 20,
+                textAlign: "center",
+                fontWeight: 700,
+              }}
+            />
 
-        {role !== "police" && (
-          <p style={{ textAlign: "center", marginBottom: 0 }}>
+            <button
+              type="submit"
+              style={{ width: "100%", marginTop: 10 }}
+              disabled={loading}
+            >
+              {loading
+                ? "Verifying..."
+                : mode === "SIGNUP"
+                ? "Verify & Create Account"
+                : "Verify & Login"}
+            </button>
             <button
               type="button"
               className="secondary"
+              style={{ width: "100%", marginTop: 8 }}
               onClick={() => {
-                setIsRegister(!isRegister);
-                setMsg("");
+                setStep("PHONE");
+                setOtp("");
+                setError("");
+                setInfo("");
               }}
             >
-              {isRegister ? "Already have an account? Login" : "New user? Create Account"}
+              Change Number
             </button>
-          </p>
+          </form>
         )}
-        {msg && <p style={{ color: "#fbbf24", fontWeight: 600 }}>{msg}</p>}
       </div>
     </div>
   );
