@@ -1,6 +1,4 @@
 import React, { useState, useEffect } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
-
 
 const API_URL =
   import.meta.env.VITE_API_URL || "https://shivamogga-auto-backend.onrender.com";
@@ -20,7 +18,7 @@ function loadSavedSession() {
 
 export default function App() {
   const [session, setSession] = useState(loadSavedSession);
-  const [mode, setMode] = useState("LOGIN"); // "LOGIN" | "REGISTER"
+  const [mode, setMode] = useState("LOGIN");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [role, setRole] = useState("PASSENGER");
@@ -228,65 +226,55 @@ export default function App() {
   }
 
   return (
-    <BrowserRouter>
-      <div className="min-h-screen bg-black text-white">
-        <header className="flex items-center justify-between px-6 py-4 border-b border-zinc-800">
-          <div>
-            <h1 className="text-lg font-bold text-amber-400">
-              Shivamogga Prepaid Auto
-            </h1>
-            <p className="text-xs text-zinc-400">
-              {user?.name} · {userRole} · {user?.registration_id || user?.phone}
+    <div className="min-h-screen bg-black text-white">
+      <header className="flex items-center justify-between px-6 py-4 border-b border-zinc-800">
+        <div>
+          <h1 className="text-lg font-bold text-amber-400">
+            Shivamogga Prepaid Auto
+          </h1>
+          <p className="text-xs text-zinc-400">
+            {user?.name} · {userRole} · {user?.registration_id || user?.phone}
+          </p>
+        </div>
+        <button
+          onClick={handleLogout}
+          className="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-sm"
+        >
+          Logout
+        </button>
+      </header>
+
+      <main className="p-6">
+        {userRole === "DRIVER" ? (
+          <div className="p-4 rounded-xl border border-zinc-800 bg-zinc-950">
+            <h2 className="text-xl font-semibold text-amber-400">
+              Driver Dashboard
+            </h2>
+            <p className="text-sm text-zinc-400 mt-1">
+              Welcome, {user?.name}. Status:{" "}
+              {session?.driver?.status || "ACTIVE"}
             </p>
           </div>
-          <button
-            onClick={handleLogout}
-            className="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-sm"
-          >
-            Logout
-          </button>
-        </header>
-
-        <main className="p-6">
-          <Routes>
-            <Route
-              path="/"
-              element={
-                userRole === "DRIVER" ? (
-                  <div className="p-4 rounded-xl border border-zinc-800 bg-zinc-950">
-                    <h2 className="text-xl font-semibold text-amber-400">
-                      Driver Dashboard
-                    </h2>
-                    <p className="text-sm text-zinc-400 mt-1">
-                      Welcome, {user?.name}. Status:{" "}
-                      {session?.driver?.status || "ACTIVE"}
-                    </p>
-                  </div>
-                ) : userRole === "POLICE" ? (
-                  <div className="p-4 rounded-xl border border-zinc-800 bg-zinc-950">
-                    <h2 className="text-xl font-semibold text-amber-400">
-                      Traffic Police Admin Portal
-                    </h2>
-                    <p className="text-sm text-zinc-400 mt-1">
-                      Welcome, {user?.name}.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="p-4 rounded-xl border border-zinc-800 bg-zinc-950">
-                    <h2 className="text-xl font-semibold text-amber-400">
-                      Passenger Dashboard
-                    </h2>
-                    <p className="text-sm text-zinc-400 mt-1">
-                      Welcome, {user?.name}. Ready to book a prepaid auto.
-                    </p>
-                  </div>
-                )
-              }
-            />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </main>
-      </div>
-    </BrowserRouter>
+        ) : userRole === "POLICE" ? (
+          <div className="p-4 rounded-xl border border-zinc-800 bg-zinc-950">
+            <h2 className="text-xl font-semibold text-amber-400">
+              Traffic Police Admin Portal
+            </h2>
+            <p className="text-sm text-zinc-400 mt-1">
+              Welcome, {user?.name}.
+            </p>
+          </div>
+        ) : (
+          <div className="p-4 rounded-xl border border-zinc-800 bg-zinc-950">
+            <h2 className="text-xl font-semibold text-amber-400">
+              Passenger Dashboard
+            </h2>
+            <p className="text-sm text-zinc-400 mt-1">
+              Welcome, {user?.name}. Ready to book a prepaid auto.
+            </p>
+          </div>
+        )}
+      </main>
+    </div>
   );
 }
