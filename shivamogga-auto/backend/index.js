@@ -25,7 +25,8 @@ const pool = new Pool({
 });
 
 function generateRegId(role) {
-  const prefix = role === "DRIVER" ? "SMG-DRV" : role === "POLICE" ? "SMG-POL" : "SMG-PAX";
+  const upper = (role || "PASSENGER").toUpperCase();
+  const prefix = upper === "DRIVER" ? "SMG-DRV" : upper === "POLICE" ? "SMG-POL" : "SMG-PAX";
   const code = Math.floor(100000 + Math.random() * 900000);
   return `${prefix}-${code}`;
 }
@@ -51,17 +52,18 @@ app.post("/api/auth/register", async (req, res) => {
       });
     }
 
-    const registrationId = generateRegId(role);
+    const dbRole = (role || "passenger").toLowerCase();
+    const registrationId = generateRegId(dbRole);
     const userResult = await pool.query(
       `INSERT INTO users (name, phone, role, registration_id, password_hash)
        VALUES ($1, $2, $3, $4, $5)
        RETURNING id, name, phone, role, registration_id`,
-      [(name || "User").trim(), cleanPhone, role, registrationId, "OTP_LESS"]
+      [(name || "User").trim(), cleanPhone, dbRole, registrationId, "OTP_LESS"]
     );
     const user = userResult.rows[0];
 
     let driver = null;
-    if (role === "DRIVER") {
+    if (dbRole === "driver") {
       const dRes = await pool.query(
         `INSERT INTO drivers (user_id, name, phone, auto_number, vehicle_reg_no, dl_number, registration_id, status)
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING')
@@ -79,7 +81,10 @@ app.post("/api/auth/register", async (req, res) => {
       driver = dRes.rows[0];
     }
 
-    return res.status(201).json({ user, driver });
+    return res.status(201).json({
+      user: { ...user, role: (user.role || "").toUpperCase() },
+      driver,
+    });
   } catch (err) {
     if (err.code === "23505") {
       return res.status(409).json({ error: "An account already exists with this mobile number." });
@@ -103,12 +108,15 @@ app.post("/api/auth/login", async (req, res) => {
 
     const user = userRes.rows[0];
     let driver = null;
-    if (user.role === "DRIVER") {
+    if ((user.role || "").toLowerCase() === "driver") {
       const dRes = await pool.query("SELECT * FROM drivers WHERE user_id = $1", [user.id]);
       driver = dRes.rows[0] || null;
     }
 
-    return res.json({ user, driver });
+    return res.json({
+      user: { ...user, role: (user.role || "").toUpperCase() },
+      driver,
+    });
   } catch (err) {
     console.error("login error:", err);
     return res.status(500).json({ error: "Login failed." });
