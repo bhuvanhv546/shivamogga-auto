@@ -1,0 +1,327 @@
+:root {
+  --bg: #000000;
+  --surface: #0a0a0a;
+  --surface-elevated: #141414;
+  --border: #2e2e2e;
+  --border-highlight: #f59e0b;
+  --text: #ffffff;
+  --text-muted: #a3a3a3;
+  --accent: #f59e0b;
+  --accent-hover: #fbbf24;
+  --success: #22c55e;
+  --danger: #ef4444;
+  --info: #38bdf8;
+  --radius: 10px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  background: #000000;
+  color: var(--text);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-x: hidden;
+}
+
+a {
+  color: var(--accent-hover);
+  text-decoration: none;
+}
+
+/* ---------- SOLID BLACK HEADER ---------- */
+nav,
+.navbar,
+header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 24px;
+  background: #000000;
+  border-bottom: 2px solid var(--accent);
+  position: sticky;
+  top: 0;
+  z-index: 1200;
+}
+
+/* ---------- LAYOUT ---------- */
+.container {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 20px 20px 48px;
+  background: #000000;
+}
+
+.card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  margin-bottom: 16px;
+}
+
+.card:hover {
+  border-color: var(--accent);
+}
+
+.card h1,
+.card h2,
+.card h3 {
+  margin-top: 0;
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+.card h2 {
+  font-size: 22px;
+}
+
+.card h3 {
+  font-size: 16.5px;
+  margin-bottom: 12px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+/* ---------- INPUTS ---------- */
+label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: #d4d4d4;
+  margin: 10px 0 4px;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 10px 12px;
+  margin: 2px 0 10px;
+  font-size: 14px;
+  color: #ffffff;
+  background: var(--surface-elevated);
+  border: 1.5px solid #404040;
+  border-radius: 8px;
+  outline: none;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #737373;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--accent-hover);
+}
+
+/* ---------- BUTTONS ---------- */
+button {
+  appearance: none;
+  border: 1.5px solid transparent;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  background: var(--accent);
+  color: #000000;
+  white-space: nowrap;
+}
+
+button:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+button.secondary {
+  background: var(--surface-elevated);
+  color: #ffffff;
+  border: 1.5px solid #525252;
+}
+
+button.secondary:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-hover);
+}
+
+button.success {
+  background: var(--success);
+  color: #000000;
+}
+
+button.danger {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+/* ---------- TABS ---------- */
+.tabs {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  background: var(--surface-elevated);
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.tabs button {
+  padding: 8px 16px;
+  border-radius: 6px;
+  font-size: 13.5px;
+}
+
+.tabs button.secondary {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.tabs button.secondary:hover:not(:disabled) {
+  background: #000000;
+  color: #ffffff;
+}
+
+/* ---------- HIGHLIGHTED STATUS BADGES ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.badge.ACTIVE {
+  background: #052e16;
+  color: #4ade80;
+  border: 1px solid #22c55e;
+}
+
+.badge.PENDING {
+  background: #451a03;
+  color: #fbbf24;
+  border: 1px solid #f59e0b;
+}
+
+.badge.REJECTED {
+  background: #450a0a;
+  color: #f87171;
+  border: 1px solid #ef4444;
+}
+
+/* ---------- LEAFLET MAP FIX ---------- */
+.map-box {
+  height: 520px;
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid var(--accent);
+  position: relative;
+  background: #111111;
+}
+
+.leaflet-container {
+  height: 100% !important;
+  width: 100% !important;
+  font-family: inherit;
+  z-index: 1;
+}
+
+.leaflet-tile,
+.leaflet-container img {
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: #141414;
+  color: #ffffff;
+  border: 1px solid var(--accent);
+}
+
+/* ---------- TABLET (<= 1024px) ---------- */
+@media (max-width: 1024px) {
+  .container {
+    padding: 16px;
+  }
+
+  .map-box {
+    height: 440px !important;
+  }
+}
+
+/* ---------- MOBILE (<= 640px) ---------- */
+@media (max-width: 640px) {
+  nav,
+  .navbar,
+  header {
+    padding: 12px 14px;
+  }
+
+  .container {
+    padding: 12px 12px 36px;
+  }
+
+  .card {
+    padding: 14px;
+  }
+
+  .grid-2 {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  button {
+    white-space: normal;
+  }
+
+  .tabs {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .tabs button {
+    width: 100%;
+  }
+
+  .map-box {
+    height: 360px !important;
+  }
+}
