@@ -1,6 +1,30 @@
 import { useEffect, useRef, useState } from "react";
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import { Link } from "react-router-dom";
 import { API_URL, socket } from "../api";
+
+function getDistanceKm(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+function AutoFitBounds({ points }) {
+  const map = useMap();
+  useEffect(() => {
+    if (points && points.length > 1) {
+      map.fitBounds(points, { padding: [40, 40] });
+    }
+  }, [points, map]);
+  return null;
+}
 
 export default function DriverDashboard({ user, driver: initialDriver }) {
   const [driver, setDriver] = useState(initialDriver);
@@ -12,6 +36,8 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
   const [checking, setChecking] = useState(false);
   const [trafficLevel, setTrafficLevel] = useState("MODERATE");
   const [simulatingTripId, setSimulatingTripId] = useState(null);
+  const [driverLivePos, setDriverLivePos] = useState(null);
+  const [liveSpeedKmh, setLiveSpeedKmh] = useState(0);
   const [passengerLocations, setPassengerLocations] = useState({});
   const simRef = useRef(null);
 
@@ -99,10 +125,18 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
       setPassengerLocations((prev) => ({ ...prev, [tripRef]: { lat, lng } }));
     };
 
+    const handleDriverMoved = ({ driverId, lat, lng, speedKmh }) => {
+      if (driverId === driver.id) {
+        setDriverLivePos([lat, lng]);
+        if (speedKmh != null) setLiveSpeedKmh(speedKmh);
+      }
+    };
+
     socket.on("trip:request", handleNewRequest);
     socket.on("trip:taken", handleTripTaken);
     socket.on("trip:cancelled", handleTripCancelled);
     socket.on("passenger:moved", handlePassengerMoved);
+    socket.on("driver:moved", handleDriverMoved);
 
     return () => {
       clearInterval(interval);
@@ -110,6 +144,7 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
       socket.off("trip:taken", handleTripTaken);
       socket.off("trip:cancelled", handleTripCancelled);
       socket.off("passenger:moved", handlePassengerMoved);
+      socket.off("driver:moved", handleDriverMoved);
     };
   }, [driver?.id, driver?.status, declinedIds, simulatingTripId]);
 
@@ -130,6 +165,8 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
       (pos) => {
         const { latitude, longitude, speed } = pos.coords;
         const speedKmh = speed ? Math.round(speed * 3.6) : 22;
+        setDriverLivePos([latitude, longitude]);
+        setLiveSpeedKmh(speedKmh);
         socket.emit("driver:location", {
           driverId: driver.id,
           lat: latitude,
@@ -158,6 +195,7 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
       return;
     }
 
+    socket.emit("join:trip", trip.trip_ref);
     setSimulatingTripId(trip.id);
     const isToPickup = trip.status === "ACCEPTED";
     const startLat = isToPickup ? Number(trip.pickup_lat) - 0.012 : Number(trip.pickup_lat);
@@ -178,6 +216,8 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
       const lng = startLng + (endLng - startLng) * t;
       const speedKmh = Math.max(8, Math.round(baseSpeed + (Math.random() * 6 - 3)));
 
+      setDriverLivePos([lat, lng]);
+      setLiveSpeedKmh(speedKmh);
       socket.emit("driver:location", {
         driverId: driver.id,
         lat,
@@ -266,7 +306,10 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
             REQUEST PENDING
           </span>
           <h2 style={{ color: "#fbbf24", marginTop: 14, marginBottom: 8 }}>Verification Under Review</h2>
-          <p style={{ color: "#cbd5e1", fontSize: 14, lineHeight: 1.6, marginTop: 0 }}>
+          <p style={{ color: "#a3a3a3", fontSize: 13, marginBottom: 12 }}>
+            Reg ID: <strong style={{ color: "#fbbf24" }}>{driver.registration_id || user?.registration_id || "Pending"}</strong>
+          </p>
+          <p style={{ color: "#d4d4d4", fontSize: 14, lineHeight: 1.6, marginTop: 0 }}>
             Thank you for registering, <strong>{user?.name || driver.name}</strong>. Your
             application and uploaded documents have been submitted to the{" "}
             <strong>Shivamogga Traffic Police</strong> for verification.
@@ -287,7 +330,7 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
             BADGE WITHDRAWN / REJECTED
           </span>
           <h2 style={{ color: "#f87171", marginTop: 14, marginBottom: 8 }}>Verification Not Active</h2>
-          <p style={{ color: "#cbd5e1", fontSize: 14, lineHeight: 1.6 }}>
+          <p style={{ color: "#d4d4d4", fontSize: 14, lineHeight: 1.6 }}>
             Sorry, <strong>{user?.name || driver.name}</strong>. Your driver verification badge
             has been withdrawn or rejected by the Traffic Police admin.
           </p>
@@ -296,15 +339,36 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
     );
   }
 
+  const activeTrip = trips.find((t) => t.status === "ACCEPTED" || t.status === "ONGOING");
+  const isToPickup = activeTrip?.status === "ACCEPTED";
+  const targetLat = activeTrip ? (isToPickup ? Number(activeTrip.pickup_lat) : Number(activeTrip.drop_lat)) : null;
+  const targetLng = activeTrip ? (isToPickup ? Number(activeTrip.pickup_lng) : Number(activeTrip.drop_lng)) : null;
+  const remainingKm =
+    driverLivePos && targetLat != null
+      ? getDistanceKm(driverLivePos[0], driverLivePos[1], targetLat, targetLng)
+      : null;
+  const trafficMultiplier = trafficLevel === "HEAVY" ? 1.6 : trafficLevel === "MODERATE" ? 1.25 : 1.0;
+  const effSpeed = liveSpeedKmh > 5 ? liveSpeedKmh : 22;
+  const liveEtaMins =
+    remainingKm != null ? Math.max(1, Math.ceil((remainingKm / effSpeed) * 60 * trafficMultiplier)) : null;
+
+  const mapPoints = activeTrip
+    ? [
+        [Number(activeTrip.pickup_lat), Number(activeTrip.pickup_lng)],
+        [Number(activeTrip.drop_lat), Number(activeTrip.drop_lng)],
+      ]
+    : [];
+
   return (
     <div className="container">
-      <div className="card" style={{ border: "1px solid #16a34a" }}>
+      <div className="card" style={{ border: "1.5px solid #22c55e" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
           <div>
             <h2 style={{ margin: 0, color: "#fbbf24" }}>
               Driver Dashboard — {user?.name || driver.name}
             </h2>
-            <p style={{ margin: "6px 0 0", fontSize: 13, color: "#cbd5e1" }}>
+            <p style={{ margin: "6px 0 0", fontSize: 13, color: "#d4d4d4" }}>
+              Reg ID: <strong style={{ color: "#fbbf24" }}>{driver.registration_id || user?.registration_id || "Pending"}</strong> ·{" "}
               Phone: <strong>{user?.phone || driver.phone}</strong> · Status:{" "}
               <span className="badge ACTIVE">{driver.status}</span> · GPS: <strong>{gpsStatus}</strong>
             </p>
@@ -314,7 +378,6 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
               value={trafficLevel}
               onChange={(e) => setTrafficLevel(e.target.value)}
               style={{ width: "auto", padding: "6px 10px", fontSize: 12, margin: 0 }}
-              title="Current Traffic Condition"
             >
               <option value="LOW">Traffic: Low</option>
               <option value="MODERATE">Traffic: Moderate</option>
@@ -335,6 +398,71 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
           </div>
         </div>
       </div>
+
+      {activeTrip && (
+        <div className="card" style={{ border: "1.5px solid #ef4444", padding: 14 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+            <h3 style={{ margin: 0, color: "#fbbf24" }}>
+              Live Navigation — {isToPickup ? "Heading to Pickup" : "Trip in Progress to Drop"}
+            </h3>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <span className="badge ACTIVE">Speed: {effSpeed} km/h</span>
+              {remainingKm != null && (
+                <span className="badge PENDING">
+                  {remainingKm.toFixed(2)} km left · ETA ~{liveEtaMins} min
+                </span>
+              )}
+              <button
+                type="button"
+                className="secondary"
+                style={{ padding: "4px 10px", fontSize: 12 }}
+                onClick={() => simulateDrive(activeTrip)}
+              >
+                {simulatingTripId === activeTrip.id ? "Stop Simulation" : "Simulate Drive"}
+              </button>
+            </div>
+          </div>
+
+          <div className="map-box" style={{ height: 420, width: "100%", borderRadius: 10, overflow: "hidden" }}>
+            <MapContainer
+              center={[Number(activeTrip.pickup_lat), Number(activeTrip.pickup_lng)]}
+              zoom={13}
+              style={{ height: "100%", width: "100%" }}
+            >
+              <TileLayer
+                attribution="&copy; OpenStreetMap &copy; CARTO"
+                url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+              />
+              <AutoFitBounds points={mapPoints} />
+              <Marker position={[Number(activeTrip.pickup_lat), Number(activeTrip.pickup_lng)]}>
+                <Popup><strong>Pickup:</strong> {activeTrip.pickup_name}</Popup>
+              </Marker>
+              <Marker position={[Number(activeTrip.drop_lat), Number(activeTrip.drop_lng)]}>
+                <Popup><strong>Drop:</strong> {activeTrip.drop_name}</Popup>
+              </Marker>
+              {driverLivePos && (
+                <Marker position={driverLivePos}>
+                  <Popup>
+                    <strong>Your Auto (Live)</strong><br />
+                    {effSpeed} km/h · Traffic: {trafficLevel}
+                  </Popup>
+                </Marker>
+              )}
+              {passengerLocations[activeTrip.trip_ref] && (
+                <Marker
+                  position={[
+                    passengerLocations[activeTrip.trip_ref].lat,
+                    passengerLocations[activeTrip.trip_ref].lng,
+                  ]}
+                >
+                  <Popup><strong>Passenger Live GPS</strong></Popup>
+                </Marker>
+              )}
+              <Polyline positions={mapPoints} color="#ef4444" weight={5} />
+            </MapContainer>
+          </div>
+        </div>
+      )}
 
       <div className="tabs" style={{ marginBottom: 16 }}>
         <button
@@ -360,7 +488,7 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
       </div>
 
       {activeTab === "notifications" && (
-        <div className="card" style={{ border: "1px solid #f59e0b" }}>
+        <div className="card" style={{ border: "1.5px solid #f59e0b" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
             <h3 style={{ margin: 0, color: "#fbbf24" }}>
               Ride Booking Notifications ({notifications.length})
@@ -371,14 +499,14 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
           </div>
 
           {notifications.length === 0 ? (
-            <p style={{ color: "#cbd5e1" }}>No active booking notifications right now.</p>
+            <p style={{ color: "#a3a3a3" }}>No active booking notifications right now.</p>
           ) : (
             notifications.map((req) => (
               <div
                 key={req.id}
                 style={{
-                  background: "#1e293b",
-                  border: "1px solid #334155",
+                  background: "#141414",
+                  border: "1px solid #2e2e2e",
                   borderLeft: "4px solid #f59e0b",
                   borderRadius: 10,
                   padding: 14,
@@ -394,7 +522,7 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
                   <div style={{ fontWeight: 700, color: "#fbbf24", fontSize: 15 }}>
                     {req.trip_ref} — {req.pickup_name} → {req.drop_name}
                   </div>
-                  <div style={{ fontSize: 13, color: "#cbd5e1", marginTop: 4 }}>
+                  <div style={{ fontSize: 13, color: "#d4d4d4", marginTop: 4 }}>
                     Passenger: <strong>{req.passenger_name}</strong> ({req.passenger_phone}) ·{" "}
                     Trip Distance: <strong>{req.distance_km} km</strong> · Pax: {req.passenger_count}
                   </div>
@@ -418,7 +546,7 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
         <div className="card">
           <h3 style={{ marginTop: 0 }}>My Accepted / Past Rides ({trips.length})</h3>
           {trips.length === 0 ? (
-            <p style={{ color: "#cbd5e1" }}>No accepted trips yet.</p>
+            <p style={{ color: "#a3a3a3" }}>No accepted trips yet.</p>
           ) : (
             trips.map((t) => {
               const isActive = t.status === "ACCEPTED" || t.status === "ONGOING";
@@ -427,7 +555,7 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
                 <div
                   key={t.id}
                   style={{
-                    borderBottom: "1px solid #334155",
+                    borderBottom: "1px solid #2e2e2e",
                     padding: "14px 0",
                     display: "flex",
                     justifyContent: "space-between",
@@ -438,7 +566,7 @@ export default function DriverDashboard({ user, driver: initialDriver }) {
                 >
                   <div>
                     <strong>{t.trip_ref}</strong> — {t.pickup_name} → {t.drop_name}
-                    <div style={{ fontSize: 13, color: "#cbd5e1", marginTop: 4 }}>
+                    <div style={{ fontSize: 13, color: "#d4d4d4", marginTop: 4 }}>
                       Passenger: <strong>{t.passenger_name}</strong> ({t.passenger_phone}) ·{" "}
                       Distance: {t.distance_km} km · Pax: {t.passenger_count}
                     </div>

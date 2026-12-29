@@ -16,6 +16,31 @@ import { Link } from "react-router-dom";
 import { API_URL, socket } from "../api";
 import ReceiptModal from "./ReceiptModal";
 
+const redStartIcon = L.divIcon({
+  className: "",
+  html: `<div style="width:18px;height:18px;border-radius:50%;background:#ef4444;border:3px solid #ffffff;box-shadow:0 0 10px rgba(239,68,68,0.95);"></div>`,
+  iconSize: [18, 18],
+  iconAnchor: [9, 9],
+});
+
+const redEndIcon = L.divIcon({
+  className: "",
+  html: `<div style="width:20px;height:20px;border-radius:4px;background:#dc2626;border:3px solid #ffffff;box-shadow:0 0 10px rgba(220,38,38,0.95);"></div>`,
+  iconSize: [20, 20],
+  iconAnchor: [10, 10],
+});
+
+function MapResizeFix() {
+  const map = useMap();
+  useEffect(() => {
+    const t = setTimeout(() => {
+      map.invalidateSize();
+    }, 200);
+    return () => clearTimeout(t);
+  }, [map]);
+  return null;
+}
+
 function MapClickHandler({ onMapClick }) {
   useMapEvents({
     click(e) {
@@ -220,14 +245,12 @@ export default function PassengerDashboard({ user }) {
     recalcFare();
   }, [distanceKm, waitingMins, luggageKg, passengerCount]);
 
-  // Listen for live official fare changes made by Traffic Police
   useEffect(() => {
     const handleFareUpdate = () => recalcFare();
     socket.on("fare:updated", handleFareUpdate);
     return () => socket.off("fare:updated", handleFareUpdate);
   }, [distanceKm, waitingMins, luggageKg, passengerCount]);
 
-  // Live driver tracking, traffic updates & booking status updates
   useEffect(() => {
     if (!trip?.trip_ref) return;
     socket.emit("join:trip", trip.trip_ref);
@@ -245,7 +268,6 @@ export default function PassengerDashboard({ user }) {
     };
   }, [trip?.trip_ref]);
 
-  // Two-way live GPS: Passenger shares live position with assigned driver
   useEffect(() => {
     if (!trip?.trip_ref || (trip.status !== "ACCEPTED" && trip.status !== "ONGOING")) return;
     if (!navigator.geolocation) return;
@@ -280,20 +302,28 @@ export default function PassengerDashboard({ user }) {
     return `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
   };
 
-  const handleMapClick = async (lat, lng) => {
-    const label = await reverseGeocode(lat, lng);
+  const handleMapClick = (lat, lng) => {
+    const tempLabel = `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
     if (mapStep === "pickup" || mapStep === null) {
-      setPickup({ name: label, lat, lng });
-      setPickupQuery(label);
+      setPickup({ name: tempLabel, lat, lng });
+      setPickupQuery(tempLabel);
       setPickupSuggestions([]);
       setMapStep("drop");
       setShowRoutePopup(false);
+      reverseGeocode(lat, lng).then((label) => {
+        setPickup((prev) => (prev.lat === lat && prev.lng === lng ? { ...prev, name: label } : prev));
+        setPickupQuery((prev) => (prev === tempLabel ? label : prev));
+      });
     } else {
-      setDrop({ name: label, lat, lng });
-      setDropQuery(label);
+      setDrop({ name: tempLabel, lat, lng });
+      setDropQuery(tempLabel);
       setDropSuggestions([]);
       setMapStep(null);
       setShowRoutePopup(true);
+      reverseGeocode(lat, lng).then((label) => {
+        setDrop((prev) => (prev.lat === lat && prev.lng === lng ? { ...prev, name: label } : prev));
+        setDropQuery((prev) => (prev === tempLabel ? label : prev));
+      });
     }
   };
 
@@ -411,8 +441,31 @@ export default function PassengerDashboard({ user }) {
 
   return (
     <div className="container">
-      {/* FULL-WIDTH BIG UBER-STYLE MAP */}
-      <div className="card" style={{ position: "relative", padding: 14 }}>
+      {/* PASSENGER HEADER WITH REGISTRATION ID */}
+      <div
+        className="card"
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 8,
+          borderColor: "#f59e0b",
+        }}
+      >
+        <div>
+          <h2 style={{ margin: 0 }}>Passenger Dashboard — {user?.name}</h2>
+          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#a3a3a3" }}>
+            Phone: <strong>{user?.phone}</strong>
+          </p>
+        </div>
+        <span className="badge PENDING" style={{ fontSize: 12, padding: "6px 12px" }}>
+          Reg ID: {user?.registration_id || "Pending"}
+        </span>
+      </div>
+
+      {/* FULL-WIDTH LIVE MAP */}
+      <div className="card" style={{ position: "relative", padding: 16 }}>
         <div
           style={{
             display: "flex",
@@ -423,19 +476,17 @@ export default function PassengerDashboard({ user }) {
             marginBottom: 8,
           }}
         >
-          <h3 style={{ margin: 0, color: "#fbbf24" }}>Live Interactive Map & Tracking</h3>
+          <h3 style={{ margin: 0 }}>Live Interactive Map & Tracking</h3>
           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <span className="badge ACTIVE">Speed: {speedKmh} km/h</span>
             <span className="badge PENDING">Traffic: {trafficLevel}</span>
             {liveEtaMins != null && (
-              <span className="badge ACTIVE" style={{ background: "#f59e0b", color: "#0f172a" }}>
-                ETA: ~{liveEtaMins} min
-              </span>
+              <span className="badge PENDING">ETA: ~{liveEtaMins} min</span>
             )}
             <button
               type="button"
               className="secondary"
-              style={{ padding: "4px 10px", fontSize: 12 }}
+              style={{ padding: "5px 10px", fontSize: 12 }}
               onClick={() => {
                 setMapStep("pickup");
                 setShowRoutePopup(false);
@@ -446,25 +497,19 @@ export default function PassengerDashboard({ user }) {
           </div>
         </div>
 
-        <p style={{ fontSize: 12, color: "#fbbf24", margin: "0 0 8px" }}>
-          {mapStep === "pickup" && "Step 1: Click anywhere on the map to set your Start (Pickup) point."}
-          {mapStep === "drop" && "Step 2: Now click anywhere on the map to set your Destination point."}
-          {mapStep === null && "Route plotted! Blue circles highlight prepaid auto stands within 5 km."}
+        <p style={{ fontSize: 12.5, color: "#a3a3a3", margin: "0 0 10px" }}>
+          {mapStep === "pickup" && "Step 1: Click anywhere on the map to set your Start (Pickup) point (red circle)."}
+          {mapStep === "drop" && "Step 2: Now click anywhere on the map to set your Destination point (red square)."}
+          {mapStep === null && "Red path plotted between Start and Destination! Blue circles highlight stands within 5 km."}
         </p>
 
-        <div
-          className="map-box"
-          style={{
-            height: 520,
-            width: "100%",
-            position: "relative",
-            borderRadius: 12,
-            overflow: "hidden",
-            border: "1px solid #334155",
-          }}
-        >
+        <div className="map-box">
           <MapContainer center={[pickup.lat, pickup.lng]} zoom={13} style={{ height: "100%", width: "100%" }}>
-            <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+            <MapResizeFix />
+            <TileLayer
+              attribution="&copy; OpenStreetMap &copy; CARTO"
+              url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+            />
             <MapClickHandler onMapClick={handleMapClick} />
             <FitRouteBounds coords={routeCoords} />
 
@@ -484,12 +529,12 @@ export default function PassengerDashboard({ user }) {
               <CircleMarker
                 key={`nearby-${s.id}`}
                 center={[Number(s.lat), Number(s.lng)]}
-                radius={10}
+                radius={8}
                 pathOptions={{
                   color: "#f59e0b",
-                  weight: 3,
+                  weight: 2,
                   fillColor: "#38bdf8",
-                  fillOpacity: 0.85,
+                  fillOpacity: 0.9,
                 }}
               >
                 <Tooltip direction="top" offset={[0, -8]} permanent>
@@ -518,14 +563,15 @@ export default function PassengerDashboard({ user }) {
               </CircleMarker>
             ))}
 
-            <Marker position={[pickup.lat, pickup.lng]}>
+            <Marker position={[pickup.lat, pickup.lng]} icon={redStartIcon}>
               <Popup>
-                <strong>Start (Pickup):</strong> {pickup.name}
+                <strong style={{ color: "#ef4444" }}>Start (Pickup):</strong> {pickup.name}
               </Popup>
             </Marker>
-            <Marker position={[drop.lat, drop.lng]}>
+
+            <Marker position={[drop.lat, drop.lng]} icon={redEndIcon}>
               <Popup>
-                <strong>Destination:</strong> {drop.name}
+                <strong style={{ color: "#ef4444" }}>Destination:</strong> {drop.name}
                 <br />
                 Distance: <strong>{distanceKm} km</strong>
                 <br />
@@ -534,6 +580,7 @@ export default function PassengerDashboard({ user }) {
                 Total ({paxCount} pax): <strong>₹{fare?.totalFare ?? 0}</strong>
               </Popup>
             </Marker>
+
             {drivers.map((d) => (
               <Marker key={d.id} position={[d.current_lat || 13.9299, d.current_lng || 75.5681]}>
                 <Popup>
@@ -547,6 +594,7 @@ export default function PassengerDashboard({ user }) {
                 </Popup>
               </Marker>
             ))}
+
             {driverPos && (
               <Marker position={driverPos}>
                 <Popup>
@@ -560,12 +608,15 @@ export default function PassengerDashboard({ user }) {
                 </Popup>
               </Marker>
             )}
+
             {routeCoords.length > 0 && (
-              <Polyline positions={routeCoords} color="#f59e0b" weight={5} />
+              <Polyline
+                positions={routeCoords}
+                pathOptions={{ color: "#ef4444", weight: 6, opacity: 1 }}
+              />
             )}
           </MapContainer>
 
-          {/* Floating Uber-Style Live ETA Overlay */}
           {(isHeadingToPickup || isHeadingToDrop) && (
             <div
               style={{
@@ -574,27 +625,26 @@ export default function PassengerDashboard({ user }) {
                 left: "50%",
                 transform: "translateX(-50%)",
                 zIndex: 1000,
-                background: "rgba(15, 23, 42, 0.94)",
-                border: "1px solid #38bdf8",
-                borderRadius: 12,
+                background: "#0a0a0a",
+                border: "2px solid #ef4444",
+                borderRadius: 10,
                 padding: "8px 16px",
-                color: "#f8fafc",
+                color: "#ffffff",
                 fontSize: 13,
-                boxShadow: "0 6px 20px rgba(0,0,0,0.45)",
                 textAlign: "center",
               }}
             >
-              <strong style={{ color: "#38bdf8" }}>
+              <strong style={{ color: "#fbbf24" }}>
                 {isHeadingToPickup ? "Auto Arriving at Pickup" : "On the Way to Destination"}
               </strong>
               {liveDistanceRemainingKm != null ? (
                 <div style={{ marginTop: 2 }}>
                   <strong>{liveDistanceRemainingKm.toFixed(2)} km</strong> left ·{" "}
                   <strong>{effectiveSpeedKmh} km/h</strong> ·{" "}
-                  <strong style={{ color: "#fbbf24" }}>ETA ~{liveEtaMins} min</strong>
+                  <strong style={{ color: "#f87171" }}>ETA ~{liveEtaMins} min</strong>
                 </div>
               ) : (
-                <div style={{ marginTop: 2, color: "#94a3b8" }}>Waiting for driver GPS...</div>
+                <div style={{ marginTop: 2, color: "#a3a3a3" }}>Waiting for driver GPS...</div>
               )}
             </div>
           )}
@@ -607,32 +657,30 @@ export default function PassengerDashboard({ user }) {
                 left: 12,
                 right: 12,
                 zIndex: 1000,
-                background: "rgba(15, 23, 42, 0.95)",
-                border: "1px solid #f59e0b",
+                background: "#0a0a0a",
+                border: "2px solid #ef4444",
                 borderRadius: 10,
                 padding: "10px 14px",
-                boxShadow: "0 6px 24px rgba(0,0,0,0.5)",
               }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <div>
-                  <div style={{ fontSize: 12, color: "#94a3b8" }}>
+                  <div style={{ fontSize: 12, color: "#a3a3a3" }}>
                     {pickup.name} → {drop.name}
                   </div>
-                  <div style={{ fontSize: 15, marginTop: 2 }}>
-                    <strong>{fare.distanceKm} km</strong> ·{" "}
-                    <span style={{ color: "#38bdf8" }}>₹{perPersonAmount}/person</span> ·{" "}
+                  <div style={{ fontSize: 15, marginTop: 2, color: "#ffffff" }}>
+                    <strong>{fare.distanceKm} km</strong> · ₹{perPersonAmount}/person ·{" "}
                     <strong style={{ color: "#fbbf24" }}>Total ₹{fare.totalFare}</strong>
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 6 }}>
-                  <button type="button" style={{ padding: "6px 10px", fontSize: 12 }} onClick={bookAuto}>
+                  <button type="button" style={{ padding: "6px 12px", fontSize: 12 }} onClick={bookAuto}>
                     Book Now
                   </button>
                   <button
                     type="button"
                     className="secondary"
-                    style={{ padding: "6px 10px", fontSize: 12 }}
+                    style={{ padding: "6px 12px", fontSize: 12 }}
                     onClick={() => setShowRoutePopup(false)}
                   >
                     Hide
@@ -653,12 +701,11 @@ export default function PassengerDashboard({ user }) {
             alignItems: "center",
             flexWrap: "wrap",
             gap: 8,
+            marginBottom: 8,
           }}
         >
-          <h3 style={{ marginTop: 0, marginBottom: 8 }}>Book Prepaid Auto & Fare Calculator</h3>
-          <span className="badge ACTIVE" style={{ background: "#0369a1", color: "#e0f2fe" }}>
-            {nearbyStands.length} Stands within 5 km
-          </span>
+          <h3 style={{ margin: 0 }}>Book Prepaid Auto & Fare Calculator</h3>
+          <span className="badge PENDING">{nearbyStands.length} Stands within 5 km</span>
         </div>
 
         <label>Quick-Pick Nearby Prepaid Auto Stands</label>
@@ -688,7 +735,7 @@ export default function PassengerDashboard({ user }) {
 
         <div className="grid-2">
           <div>
-            <label>Pickup Point</label>
+            <label>Pickup Point (Red Circle)</label>
             <div style={{ display: "flex", gap: 6 }}>
               <input
                 placeholder="Search stand or area..."
@@ -696,17 +743,17 @@ export default function PassengerDashboard({ user }) {
                 onChange={(e) => setPickupQuery(e.target.value)}
                 style={{ flex: 1, marginBottom: 6 }}
               />
-              <button type="button" className="secondary" onClick={useCurrentLocation} style={{ height: 40, marginTop: 6 }}>
+              <button type="button" className="secondary" onClick={useCurrentLocation} style={{ height: 40, marginTop: 2 }}>
                 GPS
               </button>
               <button
                 type="button"
-                className={mapStep === "pickup" ? "success" : "secondary"}
+                className={mapStep === "pickup" ? "danger" : "secondary"}
                 onClick={() => {
                   setMapStep("pickup");
                   setShowRoutePopup(false);
                 }}
-                style={{ height: 40, marginTop: 6 }}
+                style={{ height: 40, marginTop: 2 }}
               >
                 Pin Start
               </button>
@@ -714,7 +761,7 @@ export default function PassengerDashboard({ user }) {
             {pickupSuggestions.length > 0 && (
               <div
                 style={{
-                  background: "#0f172a",
+                  background: "#141414",
                   border: "1px solid #f59e0b",
                   borderRadius: 8,
                   marginBottom: 10,
@@ -734,12 +781,12 @@ export default function PassengerDashboard({ user }) {
                     style={{
                       padding: "8px 12px",
                       cursor: "pointer",
-                      borderBottom: "1px solid #334155",
+                      borderBottom: "1px solid #2e2e2e",
                       fontSize: 13,
                     }}
                   >
                     <strong>{s.name}</strong>
-                    <div style={{ fontSize: 11, color: "#94a3b8" }}>{s.fullName}</div>
+                    <div style={{ fontSize: 11, color: "#a3a3a3" }}>{s.fullName}</div>
                   </div>
                 ))}
               </div>
@@ -747,7 +794,7 @@ export default function PassengerDashboard({ user }) {
           </div>
 
           <div>
-            <label>Destination Point</label>
+            <label>Destination Point (Red Square)</label>
             <div style={{ display: "flex", gap: 6 }}>
               <input
                 placeholder="Search destination..."
@@ -757,12 +804,12 @@ export default function PassengerDashboard({ user }) {
               />
               <button
                 type="button"
-                className={mapStep === "drop" ? "success" : "secondary"}
+                className={mapStep === "drop" ? "danger" : "secondary"}
                 onClick={() => {
                   setMapStep("drop");
                   setShowRoutePopup(false);
                 }}
-                style={{ height: 40, marginTop: 6 }}
+                style={{ height: 40, marginTop: 2 }}
               >
                 Pin End
               </button>
@@ -770,7 +817,7 @@ export default function PassengerDashboard({ user }) {
             {dropSuggestions.length > 0 && (
               <div
                 style={{
-                  background: "#0f172a",
+                  background: "#141414",
                   border: "1px solid #f59e0b",
                   borderRadius: 8,
                   marginBottom: 10,
@@ -790,12 +837,12 @@ export default function PassengerDashboard({ user }) {
                     style={{
                       padding: "8px 12px",
                       cursor: "pointer",
-                      borderBottom: "1px solid #334155",
+                      borderBottom: "1px solid #2e2e2e",
                       fontSize: 13,
                     }}
                   >
                     <strong>{s.name}</strong>
-                    <div style={{ fontSize: 11, color: "#94a3b8" }}>{s.fullName}</div>
+                    <div style={{ fontSize: 11, color: "#a3a3a3" }}>{s.fullName}</div>
                   </div>
                 ))}
               </div>
@@ -803,7 +850,7 @@ export default function PassengerDashboard({ user }) {
           </div>
         </div>
 
-        <div className="grid-2" style={{ marginTop: 8 }}>
+        <div className="grid-2" style={{ marginTop: 6 }}>
           <div>
             <label>Waiting (mins)</label>
             <input type="number" min="0" value={waitingMins} onChange={(e) => setWaitingMins(e.target.value)} />
@@ -817,24 +864,24 @@ export default function PassengerDashboard({ user }) {
         <input type="number" min="1" max="6" value={passengerCount} onChange={(e) => setPassengerCount(e.target.value)} />
 
         {fare && (
-          <div style={{ background: "#1e293b", padding: 12, borderRadius: 8, marginBottom: 12, border: "1px solid #334155" }}>
+          <div style={{ background: "#141414", padding: 14, borderRadius: 8, marginBottom: 14, border: "1px solid #404040" }}>
             <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
               <span>
                 <strong>Distance:</strong> {fare.distanceKm} km
               </span>
-              <span>
-                <strong style={{ color: "#fbbf24" }}>
+              <span style={{ color: "#fbbf24" }}>
+                <strong>
                   Locked Fare ({paxCount} {paxCount === 1 ? "person" : "persons"}): ₹{fare.totalFare}
                 </strong>
               </span>
             </div>
 
-            <div style={{ fontSize: 12, color: "#cbd5e1", marginTop: 6 }}>
+            <div style={{ fontSize: 12.5, color: "#d4d4d4", marginTop: 6 }}>
               Official Police Rate — Base ({fare.baseDistanceKm || 1.7} km): ₹{fare.baseFare} · Extra km (₹{fare.perKmRate || 12}/km): ₹{fare.extraKmFare} · Waiting: ₹{fare.waitingFare} · Luggage: ₹{fare.luggageFare}
             </div>
 
-            <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid #334155" }}>
-              <div style={{ fontSize: 12, color: "#94a3b8", marginBottom: 4 }}>
+            <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid #2e2e2e" }}>
+              <div style={{ fontSize: 12, color: "#a3a3a3", marginBottom: 4 }}>
                 <strong>Fare Split Breakdown (₹{perPersonAmount} each):</strong>
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -842,15 +889,15 @@ export default function PassengerDashboard({ user }) {
                   <div
                     key={idx}
                     style={{
-                      background: "#0f172a",
-                      border: "1px solid #38bdf8",
-                      color: "#e2e8f0",
+                      background: "#000000",
+                      border: "1px solid #f59e0b",
+                      color: "#fbbf24",
                       borderRadius: 6,
                       padding: "4px 10px",
                       fontSize: 13,
                     }}
                   >
-                    Person {idx + 1}: <strong style={{ color: "#38bdf8" }}>₹{perPersonAmount}</strong>
+                    Person {idx + 1}: <strong>₹{perPersonAmount}</strong>
                   </div>
                 ))}
               </div>
@@ -858,7 +905,7 @@ export default function PassengerDashboard({ user }) {
           </div>
         )}
 
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button style={{ flex: 1 }} onClick={bookAuto}>
             Book Prepaid Auto & Notify Drivers
           </button>
@@ -869,10 +916,10 @@ export default function PassengerDashboard({ user }) {
       </div>
 
       {trip && (
-        <div className="card" style={{ border: "1px solid #f59e0b" }}>
+        <div className="card" style={{ border: "2px solid #f59e0b" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
             <div style={{ flex: 1, minWidth: 260 }}>
-              <h3 style={{ marginTop: 0, color: "#fbbf24" }}>
+              <h3 style={{ marginTop: 0 }}>
                 Booking Details — {trip.trip_ref}{" "}
                 <span
                   className={`badge ${
@@ -901,8 +948,8 @@ export default function PassengerDashboard({ user }) {
               </p>
 
               {(isHeadingToPickup || isHeadingToDrop) && (
-                <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: "#0f172a", border: "1px solid #38bdf8", fontSize: 13, color: "#e2e8f0" }}>
-                  <strong style={{ color: "#38bdf8" }}>
+                <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: "#141414", border: "1px solid #ef4444", fontSize: 13 }}>
+                  <strong style={{ color: "#fbbf24" }}>
                     {isHeadingToPickup ? "Auto Arriving at Pickup" : "Trip in Progress — Heading to Destination"}
                   </strong>
                   <div style={{ marginTop: 4 }}>
@@ -910,7 +957,7 @@ export default function PassengerDashboard({ user }) {
                       <>
                         Remaining: <strong>{liveDistanceRemainingKm.toFixed(2)} km</strong> · Speed:{" "}
                         <strong>{effectiveSpeedKmh} km/h</strong> · Traffic: <strong>{trafficLevel}</strong> ·{" "}
-                        <strong style={{ color: "#fbbf24" }}>ETA: ~{liveEtaMins} min</strong>
+                        <strong style={{ color: "#f87171" }}>ETA: ~{liveEtaMins} min</strong>
                       </>
                     ) : (
                       <span>Waiting for driver&apos;s live GPS signal...</span>
@@ -920,7 +967,7 @@ export default function PassengerDashboard({ user }) {
               )}
 
               {trip.status === "COMPLETED" && (
-                <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: "rgba(22, 163, 74, 0.2)", border: "1px solid #16a34a", fontSize: 13, color: "#4ade80", fontWeight: 700 }}>
+                <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: "#052e16", border: "1px solid #22c55e", fontSize: 13, color: "#4ade80", fontWeight: 700 }}>
                   Trip Completed — You have reached your destination!
                 </div>
               )}
@@ -948,27 +995,29 @@ export default function PassengerDashboard({ user }) {
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Verified Prepaid Auto Drivers ({drivers.length})</h3>
         {drivers.length === 0 ? (
-          <p style={{ color: "#cbd5e1" }}>No approved drivers found yet.</p>
+          <p style={{ color: "#a3a3a3" }}>No approved drivers found yet.</p>
         ) : (
           <div className="grid-2">
             {drivers.map((d) => (
               <div
                 key={d.id}
-                style={{ display: "flex", gap: 12, alignItems: "center", background: "#1e293b", padding: 12, borderRadius: 10, border: "1px solid #334155" }}
+                style={{ display: "flex", gap: 12, alignItems: "center", background: "#141414", padding: 12, borderRadius: 10, border: "1px solid #2e2e2e" }}
               >
                 <img
                   src={d.photo_url || `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(d.name)}`}
                   alt={d.name}
-                  style={{ width: 64, height: 64, borderRadius: 10, objectFit: "cover", background: "#0f172a" }}
+                  style={{ width: 56, height: 56, borderRadius: 10, objectFit: "cover", background: "#000000", border: "1px solid #f59e0b" }}
                 />
                 <div style={{ flex: 1 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
                     <strong>{d.name}</strong>
                     <span className={`badge ${d.is_available ? "ACTIVE" : "PENDING"}`}>
                       {d.is_available ? "AVAILABLE" : "OFFLINE"}
                     </span>
                   </div>
-                  <div style={{ fontSize: 13, color: "#cbd5e1", marginTop: 4 }}>
+                  <div style={{ fontSize: 13, color: "#d4d4d4", marginTop: 4 }}>
+                    Reg ID: <strong style={{ color: "#fbbf24" }}>{d.registration_id || "Pending"}</strong>
+                    <br />
                     Phone: <strong>{d.phone}</strong> · Auto: <strong>{d.auto_number}</strong>
                     <br />
                     Reg: {d.vehicle_reg_no} · DL: {d.dl_number}
@@ -976,7 +1025,7 @@ export default function PassengerDashboard({ user }) {
                   {d.qr_token && (
                     <div style={{ marginTop: 8 }}>
                       <Link to={`/verify/${d.qr_token}`}>
-                        <button type="button" className="secondary" style={{ padding: "6px 10px", fontSize: 12 }}>
+                        <button type="button" className="secondary" style={{ padding: "5px 10px", fontSize: 12 }}>
                           View QR Details / Report
                         </button>
                       </Link>

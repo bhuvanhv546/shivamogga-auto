@@ -23,6 +23,12 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: { rejectUnauthorized: false },
 });
+function generateRegId(role) {
+  const prefix = role === "DRIVER" ? "SMG-DRV" : "SMG-PAX";
+  const code = Math.floor(100000 + Math.random() * 900000);
+  return `${prefix}-${code}`;
+}
+
 
 // Haversine distance in km between two GPS coordinates
 function getDistanceKm(lat1, lng1, lat2, lng2) {
