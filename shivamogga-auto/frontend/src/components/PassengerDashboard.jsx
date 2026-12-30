@@ -1,544 +1,414 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import {
-  Crosshair,
-  LogOut,
-  MapPin,
-  Search,
-  ShieldCheck,
-  Siren,
-  User,
-} from "lucide-react";
+import { API_URL, socket } from "../api";
 
 const SHIVAMOGGA_CENTER = [13.9299, 75.5681];
 
-const PREPAID_STANDS = [
-  { id: "stand-1", name: "Shivamogga City Bus Stand", lat: 13.9304, lng: 75.5681 },
-  { id: "stand-2", name: "Shivamogga Railway Station", lat: 13.9329, lng: 75.5806 },
-  { id: "stand-3", name: "Gopi Circle", lat: 13.9316, lng: 75.5637 },
-  { id: "stand-4", name: "McGann District Hospital", lat: 13.9384, lng: 75.5734 },
-  { id: "stand-5", name: "Vinoba Nagara", lat: 13.9493, lng: 75.5529 },
-  { id: "stand-6", name: "JNNCE College", lat: 13.9681, lng: 75.5791 },
-  { id: "stand-7", name: "Sahyadri Science College", lat: 13.9392, lng: 75.5805 },
-  { id: "stand-8", name: "Durgigudi Main Circle", lat: 13.9301, lng: 75.5679 },
-  { id: "stand-9", name: "Kuvempu University Main Gate", lat: 13.7336, lng: 75.6311 },
+const FALLBACK_STANDS = [
+  { id: 1, name: "Shivamogga Bus Stand", area: "Old Town", lat: 13.9304, lng: 75.5681 },
+  { id: 2, name: "Shivamogga Railway Station", area: "Station Road", lat: 13.9329, lng: 75.5806 },
+  { id: 3, name: "Gopi Circle", area: "Durgigudi", lat: 13.9316, lng: 75.5637 },
+  { id: 4, name: "McGann Hospital", area: "Sagar Road", lat: 13.9384, lng: 75.5734 },
+  { id: 5, name: "Vinoba Nagara", area: "Vinoba Nagara", lat: 13.9493, lng: 75.5529 },
+  { id: 6, name: "JNNCE College", area: "Savalanga Road", lat: 13.9681, lng: 75.5791 },
 ];
 
-const INITIAL_DRIVERS = [
-  { id: "d1", name: "Ramesh Naik", vehicleNo: "KA-14-A-4821", regId: "SMG-AUTO-101", lat: 13.9312, lng: 75.5695 },
-  { id: "d2", name: "Manjunath Gowda", vehicleNo: "KA-14-B-1932", regId: "SMG-AUTO-102", lat: 13.9275, lng: 75.5721 },
-  { id: "d3", name: "Suresh Babu", vehicleNo: "KA-14-D-5510", regId: "SMG-AUTO-105", lat: 13.9345, lng: 75.5648 },
-];
-
-const FARE_CONFIG = {
-  orderRef: "RTA-SMG-2026-04",
-  baseDistanceKm: 2.0,
-  baseFare: 36,
-  perKmRate: 18,
-  nightMultiplier: 1.5,
-  luggageFee: 5,
-};
-
-const standIcon = L.divIcon({
-  className: "",
-  html: `<div style="width:12px;height:12px;border-radius:9999px;background:#f59e0b;border:2px solid #0f172a;box-shadow:0 2px 5px rgba(0,0,0,0.35)"></div>`,
-  iconSize: [12, 12],
-  iconAnchor: [6, 6],
-});
-
-const passengerIcon = L.divIcon({
-  className: "",
-  html: `<div style="width:16px;height:16px;border-radius:9999px;background:#2563eb;border:3px solid #ffffff;box-shadow:0 0 0 4px rgba(37,99,235,0.28)"></div>`,
-  iconSize: [16, 16],
-  iconAnchor: [8, 8],
-});
-
-const dropIcon = L.divIcon({
-  className: "",
-  html: `<div style="width:16px;height:16px;border-radius:9999px;background:#dc2626;border:3px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.35)"></div>`,
-  iconSize: [16, 16],
-  iconAnchor: [8, 8],
-});
-
-const driverAutoIcon = L.divIcon({
-  className: "",
-  html: `<div style="width:28px;height:28px;border-radius:9999px;background:#10b981;border:2px solid #0f172a;display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 4px 10px rgba(0,0,0,0.35)">🛺</div>`,
-  iconSize: [28, 28],
-  iconAnchor: [14, 14],
-});
-
-function haversineRoadKm(lat1, lon1, lat2, lon2) {
-  const toRad = (v) => (v * Math.PI) / 180;
+function getDistanceKm(lat1, lng1, lat2, lng2) {
   const R = 6371;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
   const a =
     Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  return Number((R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25).toFixed(2));
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) ** 2;
+  return Number((R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)))).toFixed(2));
 }
 
-async function fetchOSRMRoute(from, to) {
-  const url = `https://router.project-osrm.org/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`;
-  try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("OSRM error");
-    const data = await res.json();
-    const route = data.routes?.[0];
-    if (!route) throw new Error("No route");
-    return {
-      distanceKm: Number((route.distance / 1000).toFixed(2)),
-      polyline: route.geometry.coordinates.map(([lng, lat]) => [lat, lng]),
-      source: "OSRM Road Network",
-    };
-  } catch {
-    return {
-      distanceKm: haversineRoadKm(from.lat, from.lng, to.lat, to.lng),
-      polyline: [
-        [from.lat, from.lng],
-        [to.lat, to.lng],
-      ],
-      source: "Haversine 1.25× Fallback",
-    };
-  }
-}
-
-function MapAutoFit({ points }) {
+function AutoFitBounds({ points }) {
   const map = useMap();
   useEffect(() => {
-    const valid = points.filter((p) => Array.isArray(p) && !isNaN(p[0]) && !isNaN(p[1]));
+    const valid = (points || []).filter(
+      (p) => Array.isArray(p) && !isNaN(p[0]) && !isNaN(p[1])
+    );
     if (valid.length >= 2) {
-      map.fitBounds(valid, { padding: [44, 44], maxZoom: 16 });
-    } else if (valid.length === 1) {
-      map.setView(valid[0], 15);
+      map.fitBounds(valid, { padding: [40, 40], maxZoom: 16 });
     }
   }, [map, JSON.stringify(points)]);
   return null;
 }
 
-export default function PassengerDashboard({ session, onLogout }) {
-  const [pickup, setPickup] = useState(PREPAID_STANDS[0]);
-  const [drop, setDrop] = useState(PREPAID_STANDS[3]);
-  const [pickupSearch, setPickupSearch] = useState("");
-  const [dropSearch, setDropSearch] = useState("");
-  const [luggage, setLuggage] = useState(0);
-  const [passengers, setPassengers] = useState(1);
-  const [slotOverride, setSlotOverride] = useState("AUTO");
+const standIcon = L.divIcon({
+  className: "",
+  html: `<div style="width:12px;height:12px;border-radius:9999px;background:#fbbf24;border:2px solid #000"></div>`,
+  iconSize: [12, 12],
+  iconAnchor: [6, 6],
+});
 
-  const [passengerGps, setPassengerGps] = useState([PREPAID_STANDS[0].lat, PREPAID_STANDS[0].lng]);
-  const [gpsStatus, setGpsStatus] = useState("Demo GPS");
-  const watchIdRef = useRef(null);
+const driverIcon = L.divIcon({
+  className: "",
+  html: `<div style="width:14px;height:14px;border-radius:9999px;background:#22c55e;border:2px solid #fff"></div>`,
+  iconSize: [14, 14],
+  iconAnchor: [7, 7],
+});
 
-  const [routeInfo, setRouteInfo] = useState({
-    distanceKm: 1.4,
-    polyline: [
-      [PREPAID_STANDS[0].lat, PREPAID_STANDS[0].lng],
-      [PREPAID_STANDS[3].lat, PREPAID_STANDS[3].lng],
-    ],
-    source: "OSRM Road Network",
-  });
-  const [drivers] = useState(INITIAL_DRIVERS);
+export default function PassengerDashboard({ user, onLogout }) {
+  const [stands, setStands] = useState(FALLBACK_STANDS);
+  const [drivers, setDrivers] = useState([]);
+  const [pickup, setPickup] = useState(FALLBACK_STANDS[0]);
+  const [drop, setDrop] = useState(FALLBACK_STANDS[3]);
+  const [passengerCount, setPassengerCount] = useState(1);
+  const [waitingMins, setWaitingMins] = useState(0);
+  const [luggageKg, setLuggageKg] = useState(0);
+  const [passengerPos, setPassengerPos] = useState(null);
   const [activeTrip, setActiveTrip] = useState(null);
   const [driverLivePos, setDriverLivePos] = useState(null);
-  const [progress, setProgress] = useState(0);
+  const [booking, setBooking] = useState(false);
 
-  const filteredPickups = PREPAID_STANDS.filter((s) =>
-    s.name.toLowerCase().includes(pickupSearch.toLowerCase())
-  );
-  const filteredDrops = PREPAID_STANDS.filter((s) =>
-    s.name.toLowerCase().includes(dropSearch.toLowerCase())
-  );
-
-  const startLivePassengerGPS = () => {
-    if (!navigator.geolocation) {
-      setGpsStatus("Geolocation unavailable");
-      return;
-    }
-    setGpsStatus("Locating...");
-    if (watchIdRef.current !== null) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-    }
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        const coords = [pos.coords.latitude, pos.coords.longitude];
-        setPassengerGps(coords);
-        setPickup({
-          id: "gps-live",
-          name: `My Live GPS (${coords[0].toFixed(4)}, ${coords[1].toFixed(4)})`,
-          lat: coords[0],
-          lng: coords[1],
-        });
-        setGpsStatus("Live GPS Locked");
-      },
-      () => {
-        setGpsStatus("GPS denied — Demo GPS");
-        setPassengerGps([PREPAID_STANDS[0].lat, PREPAID_STANDS[0].lng]);
-      },
-      { enableHighAccuracy: true, maximumAge: 5000 }
-    );
-  };
-
+  // Load real stands and active drivers from backend
   useEffect(() => {
-    return () => {
-      if (watchIdRef.current !== null && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-      }
-    };
+    fetch(`${API_URL}/api/stands`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setStands(data);
+          setPickup(data[0]);
+          setDrop(data[Math.min(1, data.length - 1)]);
+        }
+      })
+      .catch(() => {});
+
+    fetch(`${API_URL}/api/police/drivers`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setDrivers(data.filter((d) => d.status === "ACTIVE"));
+        }
+      })
+      .catch(() => {});
   }, []);
 
+  // Listen to live driver locations via Socket.IO
   useEffect(() => {
-    let active = true;
-    fetchOSRMRoute(pickup, drop).then((res) => {
-      if (active) setRouteInfo(res);
-    });
-    return () => {
-      active = false;
-    };
-  }, [pickup.lat, pickup.lng, drop.lat, drop.lng]);
-
-  useEffect(() => {
-    if (!activeTrip || routeInfo.polyline.length < 2) return;
-    let idx = 0;
-    const total = routeInfo.polyline.length;
-    setDriverLivePos(routeInfo.polyline[0]);
-    setProgress(0);
-
-    const intervalMs = Math.max(80, Math.min(500, Math.floor(15000 / total)));
-    const timer = setInterval(() => {
-      idx += 1;
-      if (idx >= total) {
-        clearInterval(timer);
-        setDriverLivePos(routeInfo.polyline[total - 1]);
-        setProgress(100);
-        return;
+    const handleDriverMoved = ({ driverId, lat, lng }) => {
+      setDrivers((prev) =>
+        prev.map((d) => (d.id === driverId ? { ...d, lat, lng } : d))
+      );
+      if (activeTrip && activeTrip.driver_id === driverId) {
+        setDriverLivePos([lat, lng]);
       }
-      setDriverLivePos(routeInfo.polyline[idx]);
-      setProgress(Math.round((idx / (total - 1)) * 100));
-    }, intervalMs);
+    };
 
-    return () => clearInterval(timer);
-  }, [activeTrip?.id, routeInfo.polyline]);
+    const handleTripAccepted = (trip) => {
+      if (activeTrip && trip.id === activeTrip.id) {
+        setActiveTrip((prev) => ({ ...prev, ...trip }));
+      }
+    };
 
-  const activeSlot = useMemo(() => {
-    if (slotOverride !== "AUTO") return slotOverride;
-    const h = new Date().getHours();
-    return h >= 22 || h < 5 ? "NIGHT" : "DAY";
-  }, [slotOverride]);
+    socket.on("driver:moved", handleDriverMoved);
+    socket.on("trip:accepted", handleTripAccepted);
+    return () => {
+      socket.off("driver:moved", handleDriverMoved);
+      socket.off("trip:accepted", handleTripAccepted);
+    };
+  }, [activeTrip]);
+
+  // Share live passenger GPS during an active trip
+  useEffect(() => {
+    if (!activeTrip || !navigator.geolocation) return;
+    socket.emit("join:trip", activeTrip.trip_ref);
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        setPassengerPos([latitude, longitude]);
+        socket.emit("passenger:location", {
+          tripRef: activeTrip.trip_ref,
+          lat: latitude,
+          lng: longitude,
+        });
+      },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 5000 }
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [activeTrip?.trip_ref]);
+
+  const distanceKm = useMemo(
+    () =>
+      pickup && drop
+        ? Math.max(0.5, getDistanceKm(Number(pickup.lat), Number(pickup.lng), Number(drop.lat), Number(drop.lng)))
+        : 0.5,
+    [pickup, drop]
+  );
 
   const fare = useMemo(() => {
-    const extraKm = Math.max(0, routeInfo.distanceKm - FARE_CONFIG.baseDistanceKm);
-    const baseFare = FARE_CONFIG.baseFare;
-    const extraDistanceFare = extraKm * FARE_CONFIG.perKmRate;
-    const luggageFare = luggage * FARE_CONFIG.luggageFee;
-    const subtotal = baseFare + extraDistanceFare + luggageFare;
-    const total = activeSlot === "NIGHT" ? subtotal * FARE_CONFIG.nightMultiplier : subtotal;
+    const baseFare = 36;
+    const baseKm = 1.7;
+    const extraKm = Math.max(0, distanceKm - baseKm);
+    const extraFare = Math.round(extraKm * 18);
+    const waitingFare = Math.max(0, waitingMins - 5) * 2;
+    const luggageFare = luggageKg > 20 ? Math.ceil((luggageKg - 20) / 10) * 10 : 0;
+    const total = baseFare + extraFare + waitingFare + luggageFare;
     return {
-      extraKm: Number(extraKm.toFixed(2)),
       baseFare,
-      extraDistanceFare: Math.round(extraDistanceFare),
+      extraFare,
+      waitingFare,
       luggageFare,
-      totalFare: Math.round(total),
-      perPerson: Math.round(total / Math.max(1, passengers)),
+      total,
+      perPerson: Math.round(total / Math.max(1, passengerCount)),
     };
-  }, [routeInfo.distanceKm, luggage, passengers, activeSlot]);
+  }, [distanceKm, waitingMins, luggageKg, passengerCount]);
 
-  const handleBook = () => {
-    setActiveTrip({
-      id: `BK-SMG-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-      pickup: pickup.name,
-      drop: drop.name,
-      driver: drivers[0],
-      totalFare: fare.totalFare,
+  const bookTrip = async () => {
+    setBooking(true);
+    try {
+      const res = await fetch(`${API_URL}/api/trips`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          passengerName: user?.name || "Passenger",
+          passengerPhone: user?.phone || "",
+          pickupName: pickup.name,
+          pickupLat: Number(pickup.lat),
+          pickupLng: Number(pickup.lng),
+          dropName: drop.name,
+          dropLat: Number(drop.lat),
+          dropLng: Number(drop.lng),
+          distanceKm,
+          passengerCount,
+          totalFare: fare.total,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Could not book trip.");
+        return;
+      }
+      const created = data.trip || data;
+      setActiveTrip(created);
+      if (created.trip_ref) socket.emit("join:trip", created.trip_ref);
+    } catch {
+      alert("Network error while booking ride.");
+    } finally {
+      setBooking(false);
+    }
+  };
+
+  const triggerSOS = () => {
+    const lat = passengerPos ? passengerPos[0] : Number(pickup.lat);
+    const lng = passengerPos ? passengerPos[1] : Number(pickup.lng);
+    socket.emit("sos:alert", {
+      tripRef: activeTrip?.trip_ref || "PRE-TRIP",
+      passengerName: user?.name || "Passenger",
+      lat,
+      lng,
     });
+    alert(`SOS Emergency alert sent!\nLocation: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
   };
 
-  const handleSOS = () => {
-    const lat = driverLivePos ? driverLivePos[0] : passengerGps[0];
-    const lng = driverLivePos ? driverLivePos[1] : passengerGps[1];
-    window.alert(
-      `EMERGENCY SOS sent to Shivamogga Traffic Police!\nLocation: ${lat.toFixed(5)}, ${lng.toFixed(5)}\nTrip: ${activeTrip?.id || "Pre-Trip"}`
-    );
-  };
+  const routePoints =
+    pickup && drop
+      ? [
+          [Number(pickup.lat), Number(pickup.lng)],
+          [Number(drop.lat), Number(drop.lng)],
+        ]
+      : [];
 
   return (
-    <div style={{ minHeight: "100vh", background: "#f8fafc", color: "#0f172a", fontFamily: "system-ui, -apple-system, sans-serif" }}>
-      {/* Clean Header */}
-      <header style={{ background: "#0f172a", color: "#fff", padding: "12px 20px", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-          <ShieldCheck size={24} color="#34d399" />
+    <div className="container">
+      <div className="card" style={{ border: "1.5px solid #f59e0b" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
           <div>
-            <div style={{ fontWeight: 700, fontSize: "16px" }}>Shivamogga Prepaid Auto</div>
-            <div style={{ fontSize: "12px", color: "#cbd5e1" }}>
-              {session?.name || "Passenger"} • {gpsStatus}
-            </div>
+            <h2 style={{ margin: 0, color: "#fbbf24" }}>Shivamogga Prepaid Auto</h2>
+            <p style={{ margin: "4px 0 0", fontSize: 13, color: "#d4d4d4" }}>
+              {user?.name || "Passenger"} · PASSENGER
+              {user?.registration_id ? ` · ${user.registration_id}` : ""}
+            </p>
           </div>
-        </div>
-        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-          <button
-            onClick={handleSOS}
-            style={{ background: "#dc2626", color: "#fff", border: "none", borderRadius: "8px", padding: "8px 14px", fontWeight: 700, fontSize: "12px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
-          >
-            <Siren size={14} /> SOS Emergency
-          </button>
-          <button
-            onClick={onLogout}
-            style={{ background: "#334155", color: "#fff", border: "none", borderRadius: "8px", padding: "8px 12px", fontSize: "12px", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px" }}
-          >
-            <LogOut size={14} /> Logout
-          </button>
-        </div>
-      </header>
-
-      {/* Main Content */}
-      <main style={{ maxWidth: "1280px", margin: "0 auto", padding: "20px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: "20px" }}>
-        {/* Left: Booking & Locked Fare */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-          <div style={{ background: "#fff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "20px", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
-              <h2 style={{ margin: 0, fontSize: "18px", fontWeight: 700 }}>Book a Prepaid Auto</h2>
-              <button
-                onClick={startLivePassengerGPS}
-                style={{ background: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe", borderRadius: "8px", padding: "6px 10px", fontSize: "12px", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", gap: "5px" }}
-              >
-                <Crosshair size={13} /> My Live GPS
-              </button>
-            </div>
-
-            {/* Pickup Search */}
-            <div style={{ marginBottom: "12px" }}>
-              <label style={{ fontSize: "12px", fontWeight: 600, color: "#475569" }}>Pickup Location</label>
-              <div style={{ position: "relative", marginTop: "4px" }}>
-                <Search size={14} style={{ position: "absolute", left: "10px", top: "9px", color: "#94a3b8" }} />
-                <input
-                  placeholder="Search pickup stand..."
-                  value={pickupSearch}
-                  onChange={(e) => setPickupSearch(e.target.value)}
-                  style={{ width: "100%", padding: "7px 10px 7px 30px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13px", boxSizing: "border-box" }}
-                />
-              </div>
-              <select
-                value={pickup.id}
-                onChange={(e) => {
-                  const found = PREPAID_STANDS.find((s) => s.id === e.target.value);
-                  if (found) {
-                    setPickup(found);
-                    setPassengerGps([found.lat, found.lng]);
-                  }
-                }}
-                style={{ width: "100%", marginTop: "6px", padding: "8px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13px" }}
-              >
-                {pickup.id === "gps-live" && <option value="gps-live">{pickup.name}</option>}
-                {filteredPickups.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Drop Search */}
-            <div style={{ marginBottom: "12px" }}>
-              <label style={{ fontSize: "12px", fontWeight: 600, color: "#475569" }}>Drop Location</label>
-              <div style={{ position: "relative", marginTop: "4px" }}>
-                <Search size={14} style={{ position: "absolute", left: "10px", top: "9px", color: "#94a3b8" }} />
-                <input
-                  placeholder="Search destination..."
-                  value={dropSearch}
-                  onChange={(e) => setDropSearch(e.target.value)}
-                  style={{ width: "100%", padding: "7px 10px 7px 30px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13px", boxSizing: "border-box" }}
-                />
-              </div>
-              <select
-                value={drop.id}
-                onChange={(e) => {
-                  const found = PREPAID_STANDS.find((s) => s.id === e.target.value);
-                  if (found) setDrop(found);
-                }}
-                style={{ width: "100%", marginTop: "6px", padding: "8px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13px" }}
-              >
-                {filteredDrops.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", marginBottom: "14px" }}>
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 600, color: "#475569" }}>Passengers</label>
-                <input type="number" min={1} max={3} value={passengers} onChange={(e) => setPassengers(Number(e.target.value))} style={{ width: "100%", marginTop: "4px", padding: "7px", borderRadius: "8px", border: "1px solid #cbd5e1", boxSizing: "border-box" }} />
-              </div>
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 600, color: "#475569" }}>Luggage (&gt;20kg)</label>
-                <input type="number" min={0} max={5} value={luggage} onChange={(e) => setLuggage(Number(e.target.value))} style={{ width: "100%", marginTop: "4px", padding: "7px", borderRadius: "8px", border: "1px solid #cbd5e1", boxSizing: "border-box" }} />
-              </div>
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 600, color: "#475569" }}>Tariff Slot</label>
-                <select value={slotOverride} onChange={(e) => setSlotOverride(e.target.value)} style={{ width: "100%", marginTop: "4px", padding: "7px", borderRadius: "8px", border: "1px solid #cbd5e1", boxSizing: "border-box" }}>
-                  <option value="AUTO">Auto ({activeSlot})</option>
-                  <option value="DAY">Day</option>
-                  <option value="NIGHT">Night (1.5×)</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Locked Fare Breakdown */}
-            <div style={{ background: "#ecfdf5", border: "1px solid #a7f3d0", borderRadius: "12px", padding: "14px", fontSize: "13px", display: "flex", flexDirection: "column", gap: "6px", marginBottom: "14px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, color: "#065f46" }}>
-                <span>Official Locked Fare ({activeSlot})</span>
-                <span style={{ fontFamily: "monospace", fontSize: "11px" }}>{FARE_CONFIG.orderRef}</span>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span>Distance ({routeInfo.source})</span>
-                <strong>{routeInfo.distanceKm} km</strong>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span>Base Fare (up to {FARE_CONFIG.baseDistanceKm} km)</span>
-                <span>₹{fare.baseFare}</span>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span>Extra ({fare.extraKm} km × ₹{FARE_CONFIG.perKmRate})</span>
-                <span>₹{fare.extraDistanceFare}</span>
-              </div>
-              {fare.luggageFare > 0 && (
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span>Luggage Charge</span>
-                  <span>₹{fare.luggageFare}</span>
-                </div>
-              )}
-              <div style={{ borderTop: "1px solid #a7f3d0", paddingTop: "8px", display: "flex", justifyContent: "space-between", fontSize: "18px", fontWeight: 800, color: "#064e3b" }}>
-                <span>Total Locked Fare</span>
-                <span>₹{fare.totalFare}</span>
-              </div>
-              {passengers > 1 && (
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", color: "#047857" }}>
-                  <span>Split ({passengers} passengers)</span>
-                  <strong>₹{fare.perPerson} / person</strong>
-                </div>
-              )}
-            </div>
-
-            <button
-              onClick={handleBook}
-              style={{ width: "100%", background: "#0f172a", color: "#fff", border: "none", borderRadius: "10px", padding: "12px", fontSize: "15px", fontWeight: 700, cursor: "pointer" }}
-            >
-              Book Prepaid Auto — ₹{fare.totalFare}
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className="danger" onClick={triggerSOS}>
+              SOS Emergency
             </button>
+            {onLogout && (
+              <button type="button" className="secondary" onClick={onLogout}>
+                Logout
+              </button>
+            )}
           </div>
+        </div>
+      </div>
 
-          {activeTrip && (
-            <div style={{ background: "#fff", borderRadius: "14px", border: "2px solid #2563eb", padding: "16px", display: "flex", flexDirection: "column", gap: "8px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontFamily: "monospace", fontSize: "12px", fontWeight: 700, color: "#1d4ed8" }}>{activeTrip.id}</span>
-                <span style={{ fontSize: "11px", background: "#dbeafe", color: "#1e40af", padding: "2px 8px", borderRadius: "9999px", fontWeight: 700 }}>LIVE TRACKING</span>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "14px", fontWeight: 700 }}>
-                <User size={16} /> {activeTrip.driver.name} • {activeTrip.driver.vehicleNo}
-              </div>
-              <div style={{ fontSize: "12px", color: "#475569" }}>
-                {activeTrip.pickup} → {activeTrip.drop}
-              </div>
-              <div style={{ fontSize: "12px", display: "flex", justifyContent: "space-between", marginTop: "4px" }}>
-                <span>Driver Route Progress</span>
-                <strong>{progress}%</strong>
-              </div>
-              <div style={{ width: "100%", height: "8px", background: "#e2e8f0", borderRadius: "9999px", overflow: "hidden" }}>
-                <div style={{ width: `${progress}%`, height: "100%", background: "#10b981", transition: "width 0.3s ease" }} />
-              </div>
+      {/* Live Map */}
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Live Map &amp; Prepaid Auto Stands</h3>
+        <p style={{ fontSize: 12, color: "#a3a3a3", marginTop: 0 }}>
+          Stands ({stands.length}) · Live Autos ({drivers.length}) · Pickup · Drop
+        </p>
+        <div className="map-box" style={{ height: 420, width: "100%", borderRadius: 10, overflow: "hidden" }}>
+          <MapContainer center={SHIVAMOGGA_CENTER} zoom={14} style={{ height: "100%", width: "100%" }}>
+            <TileLayer
+              attribution="&copy; OpenStreetMap &copy; CARTO"
+              url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+            />
+            <AutoFitBounds points={routePoints} />
+            {stands.map((s) => (
+              <Marker key={s.id} position={[Number(s.lat), Number(s.lng)]} icon={standIcon}>
+                <Popup>
+                  <strong>{s.name}</strong>
+                  <br />
+                  <button
+                    type="button"
+                    style={{ marginTop: 6, fontSize: 11, padding: "3px 8px" }}
+                    onClick={() => setPickup(s)}
+                  >
+                    Set as Pickup
+                  </button>
+                </Popup>
+              </Marker>
+            ))}
+            {drivers
+              .filter((d) => d.lat != null && d.lng != null)
+              .map((d) => (
+                <Marker key={d.id} position={[Number(d.lat), Number(d.lng)]} icon={driverIcon}>
+                  <Popup>
+                    <strong>{d.name}</strong>
+                    <br />
+                    {d.stand_name || "Live Auto"}
+                  </Popup>
+                </Marker>
+              ))}
+            {driverLivePos && (
+              <Marker position={driverLivePos} icon={driverIcon}>
+                <Popup><strong>Your Assigned Driver (Live)</strong></Popup>
+              </Marker>
+            )}
+            {passengerPos && (
+              <Marker position={passengerPos}>
+                <Popup><strong>Your Live GPS</strong></Popup>
+              </Marker>
+            )}
+            {routePoints.length === 2 && <Polyline positions={routePoints} color="#f59e0b" weight={4} />}
+          </MapContainer>
+        </div>
+      </div>
+
+      {/* Booking Form */}
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Book a Prepaid Auto</h3>
+
+        <label style={{ fontSize: 13 }}>Pickup Stand</label>
+        <select
+          value={pickup?.id || ""}
+          onChange={(e) => {
+            const found = stands.find((s) => String(s.id) === e.target.value);
+            if (found) setPickup(found);
+          }}
+        >
+          {stands.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+
+        <label style={{ fontSize: 13 }}>Drop Location</label>
+        <select
+          value={drop?.id || ""}
+          onChange={(e) => {
+            const found = stands.find((s) => String(s.id) === e.target.value);
+            if (found) setDrop(found);
+          }}
+        >
+          {stands.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+          <div>
+            <label style={{ fontSize: 12 }}>Passengers</label>
+            <input
+              type="number"
+              min={1}
+              max={3}
+              value={passengerCount}
+              onChange={(e) => setPassengerCount(Number(e.target.value))}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: 12 }}>Waiting (mins)</label>
+            <input
+              type="number"
+              min={0}
+              value={waitingMins}
+              onChange={(e) => setWaitingMins(Number(e.target.value))}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: 12 }}>Luggage (kg)</label>
+            <input
+              type="number"
+              min={0}
+              value={luggageKg}
+              onChange={(e) => setLuggageKg(Number(e.target.value))}
+            />
+          </div>
+        </div>
+
+        <div style={{ borderTop: "1px solid #2e2e2e", marginTop: 12, paddingTop: 12, fontSize: 14 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+            <span>Estimated Distance</span>
+            <strong>{distanceKm} km</strong>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+            <span>Base Fare (up to 1.7 km)</span>
+            <span>₹{fare.baseFare}</span>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+            <span>Extra Distance Fare</span>
+            <span>₹{fare.extraFare}</span>
+          </div>
+          {fare.waitingFare > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+              <span>Waiting Charge</span>
+              <span>₹{fare.waitingFare}</span>
+            </div>
+          )}
+          {fare.luggageFare > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+              <span>Luggage Charge</span>
+              <span>₹{fare.luggageFare}</span>
+            </div>
+          )}
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 17, fontWeight: 700, color: "#fbbf24", marginTop: 8 }}>
+            <span>Total Fare</span>
+            <span>₹{fare.total}</span>
+          </div>
+          {passengerCount > 1 && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#a3a3a3", marginTop: 4 }}>
+              <span>Split ({passengerCount} pax)</span>
+              <span>₹{fare.perPerson} / person</span>
             </div>
           )}
         </div>
 
-        {/* Right: Clean CartoDB Positron Map */}
-        <div style={{ background: "#fff", borderRadius: "14px", border: "1px solid #e2e8f0", overflow: "hidden", display: "flex", flexDirection: "column", minHeight: "520px", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
-          <div style={{ padding: "12px 16px", borderBottom: "1px solid #e2e8f0", display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px", fontSize: "13px" }}>
-            <span style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: "6px" }}>
-              <MapPin size={16} color="#2563eb" /> Clean Live Map &amp; Route Tracking
-            </span>
-            <span style={{ fontSize: "11px", color: "#475569" }}>
-              🔵 You • 🔴 Drop • 🟡 Stands • 🛺 Drivers
-            </span>
+        <button type="button" onClick={bookTrip} disabled={booking} style={{ width: "100%", marginTop: 14 }}>
+          {booking ? "Booking..." : `Book Auto — ₹${fare.total}`}
+        </button>
+
+        {activeTrip && (
+          <div style={{ marginTop: 14, padding: 12, background: "#141414", border: "1px solid #22c55e", borderRadius: 8 }}>
+            <strong style={{ color: "#4ade80" }}>Booking Active: {activeTrip.trip_ref}</strong>
+            <div style={{ fontSize: 13, marginTop: 4 }}>
+              Status: <span className="badge ACTIVE">{activeTrip.status}</span>
+            </div>
           </div>
-
-          <div style={{ height: "480px", width: "100%" }}>
-            <MapContainer
-              center={SHIVAMOGGA_CENTER}
-              zoom={14}
-              style={{ height: "100%", width: "100%" }}
-            >
-              {/* Clean, minimal light map tiles (zero API key required) */}
-              <TileLayer
-                attribution='&copy; OpenStreetMap &copy; CARTO'
-                url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-              />
-
-              <MapAutoFit
-                points={[
-                  passengerGps,
-                  [drop.lat, drop.lng],
-                  ...(driverLivePos ? [driverLivePos] : []),
-                ]}
-              />
-
-              {PREPAID_STANDS.map((s) => (
-                <Marker key={s.id} position={[s.lat, s.lng]} icon={standIcon}>
-                  <Popup>
-                    <strong>{s.name}</strong>
-                    <br />
-                    <button
-                      onClick={() => {
-                        setPickup(s);
-                        setPassengerGps([s.lat, s.lng]);
-                      }}
-                      style={{ color: "#2563eb", textDecoration: "underline", background: "none", border: "none", cursor: "pointer", padding: 0, marginTop: "4px" }}
-                    >
-                      Set as Pickup
-                    </button>
-                  </Popup>
-                </Marker>
-              ))}
-
-              <Marker position={passengerGps} icon={passengerIcon}>
-                <Popup>
-                  <strong>Passenger Location</strong>
-                  <br />
-                  {pickup.name}
-                </Popup>
-              </Marker>
-
-              <Marker position={[drop.lat, drop.lng]} icon={dropIcon}>
-                <Popup>
-                  <strong>Drop Location</strong>
-                  <br />
-                  {drop.name}
-                </Popup>
-              </Marker>
-
-              <Polyline positions={routeInfo.polyline} color="#2563eb" weight={4} opacity={0.85} />
-
-              {!activeTrip &&
-                drivers.map((d) => (
-                  <Marker key={d.id} position={[d.lat, d.lng]} icon={driverAutoIcon}>
-                    <Popup>
-                      <strong>{d.name}</strong>
-                      <br />
-                      {d.vehicleNo} • {d.regId}
-                    </Popup>
-                  </Marker>
-                ))}
-
-              {activeTrip && driverLivePos && (
-                <Marker position={driverLivePos} icon={driverAutoIcon}>
-                  <Popup>
-                    <strong>{activeTrip.driver.name}</strong> ({activeTrip.driver.vehicleNo})
-                    <br />
-                    Progress: {progress}%
-                  </Popup>
-                </Marker>
-              )}
-            </MapContainer>
-          </div>
-        </div>
-      </main>
+        )}
+      </div>
     </div>
   );
 }
